@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="day-nav">
+  <a href="/?day={{ prev_day }}&type={{ type }}">←</a>
+  <h2>{{ day_label }}</h2>
+  <a href="/?day={{ next_day }}&type={{ type }}">→</a>
+  <span class="spacer"></span>
+  <form method="get" class="inline">
+    <input type="hidden" name="day" value="{{ day }}">
+    <select name="type" onchange="this.form.submit()">
+      <option value="all" {% if type == 'all' %}selected{% endif %}>tout</option>
+      <option value="work" {% if type == 'work' %}selected{% endif %}>travail</option>
+      <option value="personal" {% if type == 'personal' %}selected{% endif %}>personnel</option>
+    </select>
+  </form>
+</div>
+<p class="muted">
+  Run actif : {% if run %}<a href="/stats?run={{ run.id }}">#{{ run.id }} {{ run.name }}</a>{% else %}aucun{% endif %}
+  {% if pending %} · {{ pending }} fenêtre(s) en cours de transcription{% endif %}
+  {% if recent_days %} · jours :
+    {% for d, n in recent_days %}<a href="/?day={{ d }}">{{ d.strftime('%d/%m') }}</a> ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}
+  {% endif %}
+</p>
+<div class="grid-tl">
+  <section>
+    {% for s in segments %}
+      {% with label = labels.get(s.id) %}{% include "_segment.html" %}{% endwith %}
+    {% else %}
+      <p class="muted">Rien d'enregistré ce jour-là.</p>
+    {% endfor %}
+  </section>
+  <aside>
+    <h4>Événements du jour</h4>
+    {% for e in events %}
+      <p class="event">{% if e.has_time %}<strong>{{ e.when_at|hm }}</strong>{% else %}<em>journée</em>{% endif %} {{ e.what }}
+        <a href="#seg-{{ e.segment_id }}">↗</a></p>
+    {% else %}
+      <p class="muted">Aucun.</p>
+    {% endfor %}
+  </aside>
+</div>
+{% endblock %}

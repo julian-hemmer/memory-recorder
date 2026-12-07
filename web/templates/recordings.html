@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Enregistrements</h2>
+<p class="muted">Un enregistrement = un fichier envoyé avec <code>send_wav.py</code> ou une session du pin (un démarrage).
+Le scénario sert au tableau « par scénario » de la page Stats.</p>
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>#</th><th>Nom</th><th>Début</th><th>Durée</th><th>Scénario</th><th>Fenêtres</th><th>Segments</th><th>RTF</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr id="rec-{{ r.id }}">
+      <td>{{ r.id }}</td>
+      <td>{{ r.label or r.boot_id }}<br><small class="muted">{{ r.device_id }} · {{ r.source }}{% if r.replaces_id %} · remplace #{{ r.replaces_id }}{% endif %}</small></td>
+      <td>{% if r.started_at %}<a href="/?day={{ (r.started_at|local)[:10] }}">{{ r.started_at|local }}</a>{% endif %}</td>
+      <td>{% if r.started_at and r.ended_at %}{{ ((r.ended_at - r.started_at).total_seconds() / 60)|round(1) }} min{% endif %}</td>
+      <td>
+        <select name="scenario" hx-post="/recordings/{{ r.id }}/scenario" hx-trigger="change" hx-target="next .saved">
+          <option value="">—</option>
+          {% for sc in scenarios %}<option value="{{ sc }}" {% if r.scenario == sc %}selected{% endif %}>{{ sc }}</option>{% endfor %}
+        </select><span class="saved"></span>
+      </td>
+      <td>{{ r.w_done }} ok{% if r.w_processing %} · {{ r.w_processing }} en cours{% endif %}{% if r.w_failed %} · <span class="ko" title="{{ r.errors }}">{{ r.w_failed }} échec(s)</span>{% endif %}</td>
+      <td>{{ r.n_segments }} · {{ r.n_classified }} classés · {{ r.n_labeled }} étiquetés</td>
+      <td>{{ r.rtf if r.rtf is not none else '' }}</td>
+      <td><button class="outline secondary small" hx-post="/recordings/{{ r.id }}/delete"
+                  hx-confirm="Supprimer l'enregistrement #{{ r.id }} et tout ce qui en vient ?" hx-target="#rec-{{ r.id }}" hx-swap="outerHTML">supprimer</button></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="9" class="muted">Aucun enregistrement. Envoyez un fichier : <code>make send FILE=… SCENARIO=work</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

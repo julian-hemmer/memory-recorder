@@ -1,0 +1,18 @@
+.env
+*.dump
+backups/
+caddy-root.crt
+__pycache__/
+.venv/
+.pytest_cache/
+# test recordings stay on the PC, never in git
+recordings/
+*.wav
+*.m4a
+*.mp3
+# firmware
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/components/adpcm/test_host/build/

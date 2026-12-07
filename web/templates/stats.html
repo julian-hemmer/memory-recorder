@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Classification travail / personnel</h2>
+<form method="get" class="inline">
+  <select name="run" onchange="this.form.submit()">
+    {% for x in runs %}<option value="{{ x.id }}" {% if run and x.id == run.id %}selected{% endif %}>#{{ x.id }} {{ x.name }}{% if x.is_active %} (actif){% endif %} — {{ x.model }}</option>{% endfor %}
+  </select>
+</form>
+{% if not r %}
+  <p class="muted">Pas encore de run.</p>
+{% else %}
+{% set target = settings.classification.target_accuracy %}
+<div class="kpis">
+  <article><small>Précision globale</small><h3>{{ r.overall.accuracy|pct }}</h3>
+    {% if r.overall.n %}<span class="badge {{ 'ok' if r.overall.accuracy >= target else 'ko' }}">objectif {{ (target * 100)|int }} % {{ 'atteint' if r.overall.accuracy >= target else 'pas atteint' }}</span>{% endif %}</article>
+  <article><small>Segments notés</small><h3>{{ r.overall.n }}</h3><small>{{ r.labeled }} étiquetés / {{ r.total }} · {{ r.unclear }} « pas clair » exclus{% if r.labeled_unclassified %} · {{ r.labeled_unclassified }} pas classés par ce run{% endif %}</small></article>
+  <article><small>Enregistrements ≥ {{ (target * 100)|int }} %</small><h3>{{ r.recordings_ok }} / {{ r.recordings|length }}</h3></article>
+  <article><small>Rappel travail / personnel</small><h3>{{ r.recall('work')|pct }} · {{ r.recall('personal')|pct }}</h3>
+    <small>précision {{ r.precision('work')|pct }} · {{ r.precision('personal')|pct }}</small></article>
+</div>
+
+<div class="grid">
+  <section>
+    <h4>Matrice de confusion</h4>
+    <table>
+      <thead><tr><th>vérité ↓ / prédit →</th><th>travail</th><th>personnel</th></tr></thead>
+      <tbody>
+        <tr><th>travail</th><td class="ok">{{ r.confusion.work.work }}</td><td class="ko">{{ r.confusion.work.personal }}</td></tr>
+        <tr><th>personnel</th><td class="ko">{{ r.confusion.personal.work }}</td><td class="ok">{{ r.confusion.personal.personal }}</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h4>Par scénario</h4>
+    <table>
+      <thead><tr><th>scénario</th><th>n</th><th>précision</th><th>travail→perso</th><th>perso→travail</th></tr></thead>
+      <tbody>
+      {% for name, g in r.scenarios|dictsort %}
+        <tr><td>{{ name }}</td><td>{{ g.n }}</td><td class="{{ 'ok' if g.accuracy >= target else 'ko' }}">{{ g.accuracy|pct }}</td><td>{{ g.work_as_personal }}</td><td>{{ g.personal_as_work }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<div class="grid">
+  <section>
+    <h4>Par enregistrement</h4>
+    <table>
+      <thead><tr><th>enregistrement</th><th>scénario</th><th>n</th><th>précision</th><th>majorité</th></tr></thead>
+      <tbody>
+      {% for x in r.recordings %}
+        <tr><td>{{ x.label }}</td><td>{{ x.scenario or '—' }}</td><td>{{ x.group.n }}</td>
+          <td class="{{ 'ok' if x.group.accuracy >= target else 'ko' }}">{{ x.group.accuracy|pct }}</td>
+          <td title="vérité {{ x.majority_true }} / prédit {{ x.majority_pred }}">{{ '✔' if x.majority_ok else '✘' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h4>Calibration (confiance du modèle)</h4>
+    <table>
+      <thead><tr><th>confiance</th><th>n</th><th>précision</th></tr></thead>
+      <tbody>
+      {% for bucket, g in r.calibration %}<tr><td>{{ bucket }}</td><td>{{ g.n }}</td><td>{{ g.accuracy|pct }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <small class="muted">Sert à régler <code>classification.uncertain_below</code> (actuellement {{ settings.classification.uncertain_below }}).</small>
+  </section>
+</div>
+
+<h4>Erreurs ({{ r.errors|length }})</h4>
+{% for e in r.errors %}
+  <details class="err">
+    <summary>{{ e.start_label }} · {{ e.recording_label }} · prédit <b>{{ TYPE_FR[e.predicted] }}</b> ({{ '%.0f'|format((e.confidence or 0) * 100) }} %), vérité <b>{{ TYPE_FR[e.true] }}</b>
+      <a href="/segments/{{ e.segment_id }}" target="_blank">#{{ e.segment_id }}</a></summary>
+    {% if e.rationale %}<p class="rationale"><em>Raison du modèle :</em> {{ e.rationale }}</p>{% endif %}
+    <p class="transcript">{{ e.text }}</p>
+  </details>
+{% else %}
+  <p class="muted">Aucune erreur sur les segments étiquetés.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}

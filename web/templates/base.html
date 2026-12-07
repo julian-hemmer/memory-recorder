@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Mémoire{% endblock %}</title>
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><strong>Mémoire</strong></li></ul>
+      <ul>
+        <li><a href="/">Journée</a></li>
+        <li><a href="/ask">Demander</a></li>
+        <li><a href="/search">Recherche</a></li>
+        <li><a href="/stats">Stats</a></li>
+        <li><a href="/runs">Runs</a></li>
+        <li><a href="/recordings">Enregistrements</a></li>
+        <li><a href="/settings">Réglages</a></li>
+        <li><form method="post" action="/logout" class="inline"><button class="outline secondary small">Sortir</button></form></li>
+      </ul>
+    </nav>
+  </header>
+  <main class="container">{% block content %}{% endblock %}</main>
+</body>
+</html>

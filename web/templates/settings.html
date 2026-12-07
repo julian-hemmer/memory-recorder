@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Réglages</h2>
+<h4>Appareils</h4>
+<table class="striped">
+  <thead><tr><th>Appareil</th><th>Vu pour la dernière fois</th><th>Batterie</th><th>Wi-Fi</th><th>Micro</th><th>Veille</th></tr></thead>
+  <tbody>
+  {% for d in devices %}
+    <tr>
+      <td>{{ d.id }}</td>
+      <td>{{ d.last_seen_at|local }}</td>
+      <td>{{ d.last_battery_mv ~ ' mV' if d.last_battery_mv else '—' }}</td>
+      <td>{{ d.last_rssi ~ ' dBm' if d.last_rssi else '—' }}{% if d.last_dropped_chunks %}<br><small class="ko">{{ d.last_dropped_chunks }} blocs perdus</small>{% endif %}</td>
+      <td>
+        <form method="post" action="/devices/{{ d.id }}/mute" class="inline">
+          <input type="hidden" name="muted" value="{{ '0' if d.muted else '1' }}">
+          <button class="small {{ 'contrast' if d.muted else 'outline' }}">{{ '🔇 coupé — réactiver' if d.muted else '🎙️ actif — couper' }}</button>
+        </form>
+      </td>
+      <td>
+        {% if d.sleep_until and d.sleep_until > now %}
+          jusqu'à {{ d.sleep_until|hm }}
+          <form method="post" action="/devices/{{ d.id }}/sleep" class="inline"><button class="small outline secondary">annuler</button></form>
+        {% else %}
+          <form method="post" action="/devices/{{ d.id }}/sleep" class="inline">
+            <input type="time" name="until" required class="small-input"><button class="small outline">mettre en veille</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">Aucun appareil n'a encore envoyé d'audio.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<small class="muted">Le micro coupé et la veille sont envoyés à l'appareil dans la réponse à son prochain envoi (≤ 1 min).
+La veille dure jusqu'à l'heure choisie (réveil par minuterie : sans bouton, rien d'autre ne peut réveiller le pin).</small>
+
+<h4>Supprimer une période</h4>
+<form hx-post="/settings/delete-range" hx-target="#delete-preview">
+  <div class="grid">
+    <label>Début <input type="datetime-local" name="start" required></label>
+    <label>Fin <input type="datetime-local" name="end" required></label>
+  </div>
+  <button class="outline">Voir ce qui sera supprimé</button>
+</form>
+<div id="delete-preview"></div>
+{% endblock %}

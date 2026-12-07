@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>#{{ a.id }} {{ a.name }} vs #{{ b.id }} {{ b.name }}</h2>
+<p class="muted">{{ rows|length }} désaccord(s) sur {{ both }} segments classés par les deux runs.</p>
+<table class="striped">
+  <thead><tr><th>Segment</th><th>#{{ a.id }}</th><th>#{{ b.id }}</th><th>Vérité</th></tr></thead>
+  <tbody>
+  {% for s, pa, pb, label in rows %}
+    <tr>
+      <td><a href="/segments/{{ s.id }}" target="_blank">#{{ s.id }}</a> {{ s.start_at|frshort }} {{ s.start_at|hm }}
+        <details><summary>transcription</summary><p class="transcript">{{ s.text }}</p></details></td>
+      <td class="{{ 'ok' if label == pa[0] else ('ko' if label in ('work', 'personal') else '') }}"><b>{{ TYPE_FR[pa[0]] }}</b> {{ '%.0f'|format(pa[1] * 100) }} %<br><small>{{ pa[2] }}</small></td>
+      <td class="{{ 'ok' if label == pb[0] else ('ko' if label in ('work', 'personal') else '') }}"><b>{{ TYPE_FR[pb[0]] }}</b> {{ '%.0f'|format(pb[1] * 100) }} %<br><small>{{ pb[2] }}</small></td>
+      <td>{{ TYPE_FR.get(label, 'pas clair') if label else '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

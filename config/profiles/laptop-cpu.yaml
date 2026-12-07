@@ -1,0 +1,10 @@
+# Laptop: Core Ultra 9 285H, 30 GB RAM, Intel iGPU only. Batch speed, not real time.
+# Benchmarks (`make bench`) — fill in after running them:
+#   stt RTF (5-min French sample): small=?  medium=?  large-v3-turbo=?
+#   llm latency per call (qwen3.5:9b, CPU): classify=? s  summarize=? s
+stt:
+  device: cpu
+  compute_type: int8
+  cpu_threads: 12
+gpu:
+  handoff: false

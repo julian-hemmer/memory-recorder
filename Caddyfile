@@ -1,0 +1,12 @@
+# Phase 1: Caddy's local CA (LAN / localhost). Export its root with `make caddy-ca` for send_wav.py.
+# Phase 3: replace with a real domain so the pin can validate the certificate with esp_crt_bundle.
+{
+	local_certs
+}
+
+{$RECORDER_SITE} {
+	request_body {
+		max_size 5MB
+	}
+	reverse_proxy api:8000
+}

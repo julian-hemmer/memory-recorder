@@ -1,0 +1,11 @@
+# Home PC: i9, 32 GB DDR5, Quadro RTX 4000 (8 GB VRAM, Turing).
+# Whisper large-v3-turbo (~2 GB) and qwen3.5:9b (~7 GB with context) do not fit together in 8 GB,
+# so the worker hands the GPU over between Stage A (Whisper) and Stage B (Ollama).
+# Benchmarks (`make bench`) — fill in after running them:
+#   stt RTF: large-v3-turbo=?    llm latency: classify=? s  summarize=? s
+stt:
+  model: large-v3-turbo
+  device: cuda
+  compute_type: int8_float16
+gpu:
+  handoff: true

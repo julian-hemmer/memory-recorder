@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Demander à ma journée</h2>
+<form hx-post="/ask" hx-target="#answers" hx-swap="afterbegin" hx-indicator="#thinking"
+      hx-on::after-request="if(event.detail.successful) this.question.value=''">
+  <fieldset role="group">
+    <input name="question" placeholder="À quelle heure est la réunion de cet après-midi ?" required autofocus>
+    <button type="submit">Demander</button>
+  </fieldset>
+  <details>
+    <summary><small>Tester comme si on était à une autre date</small></summary>
+    <input type="datetime-local" name="now">
+    <small class="muted">« Aujourd'hui » et les événements du jour sont calculés à partir de cette date (utile pour les enregistrements de test).</small>
+  </details>
+</form>
+<p id="thinking" class="htmx-indicator muted">Recherche et réponse en cours…</p>
+<div id="answers"></div>
+{% if history %}
+<h4>Historique</h4>
+{% for h in history %}
+  <details class="err"><summary>{{ h.asked_at|local }} — {{ h.question }}</summary>
+    <p>{{ h.answer }}</p>
+    {% if h.cited_segment_ids %}<p>{% for c in h.cited_segment_ids %}<a class="chip" href="/segments/{{ c }}">#{{ c }}</a> {% endfor %}</p>{% endif %}
+    <small class="muted">{{ h.model }} · {{ h.latency_ms }} ms{% if h.now_override %} · maintenant = {{ h.now_override|local }}{% endif %}{% if h.error %} · <span class="ko">{{ h.error }}</span>{% endif %}</small>
+  </details>
+{% endfor %}
+{% endif %}
+{% endblock %}

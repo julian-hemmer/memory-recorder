@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Recherche</h2>
+<form method="get">
+  <fieldset role="group">
+    <input name="q" value="{{ q }}" placeholder="budget, Marc, vacances…" autofocus>
+    <button type="submit">Chercher</button>
+  </fieldset>
+</form>
+{% if q %}<p class="muted">{{ segments|length }} résultat(s) — recherche hybride (sens + mots).</p>{% endif %}
+{% for s in segments %}
+  <p class="muted"><a href="/?day={{ (s.start_at|local)[:10] }}#seg-{{ s.id }}">{{ s.start_at|frshort }}</a></p>
+  {% with label = labels.get(s.id) %}{% include "_segment.html" %}{% endwith %}
+{% endfor %}
+{% endblock %}

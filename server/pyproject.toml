@@ -1,0 +1,47 @@
+[project]
+name = "recorder"
+version = "0.1.0"
+description = "Personal memory recorder POC: ingest, transcription, work/personal classification, search"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.12",
+    "itsdangerous>=2.2",
+    "argon2-cffi>=23.1",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3.6",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    "numpy>=1.26",
+    "tzdata>=2024.2",
+]
+
+[project.optional-dependencies]
+# Stage A (speech-to-text). Only the worker image installs it.
+worker = ["faster-whisper>=1.1"]
+# CUDA 12 libraries for CTranslate2 on the home PC (see faster-whisper's README).
+gpu = ["nvidia-cublas-cu12>=12.4", "nvidia-cudnn-cu12>=9,<10"]
+
+[project.scripts]
+recorder = "recorder.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "soundfile>=0.12"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["recorder"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

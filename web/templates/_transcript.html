@@ -1,0 +1,10 @@
+<div class="transcript">
+  {% if classification and classification.rationale %}
+    <p class="rationale"><em>Raison du modèle :</em> {{ classification.rationale }}</p>
+  {% endif %}
+  {% for u in utterances %}
+    <div class="utt"><span class="time">{{ u.start_at|hm }}</span>
+      <span class="spk{% if u.speaker_uncertain %} uncertain{% endif %}">{{ u.speaker.name if u.speaker else '?' }}</span>
+      {{ u.text }}</div>
+  {% endfor %}
+</div>

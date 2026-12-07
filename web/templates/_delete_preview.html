@@ -1,0 +1,10 @@
+<article>
+  <p>Entre {{ a.strftime('%d/%m/%Y %H:%M') }} et {{ b.strftime('%d/%m/%Y %H:%M') }} :
+    <b>{{ n_seg }}</b> segment(s), <b>{{ n_utt }}</b> phrase(s) transcrite(s), avec leurs résumés, événements, étiquettes et embeddings.</p>
+  {% if n_seg or n_utt %}
+  <form hx-post="/settings/delete-range/confirm" hx-target="#delete-preview">
+    <input type="hidden" name="start" value="{{ start }}"><input type="hidden" name="end" value="{{ end }}">
+    <button class="contrast">Supprimer définitivement</button>
+  </form>
+  {% endif %}
+</article>

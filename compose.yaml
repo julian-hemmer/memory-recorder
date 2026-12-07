@@ -1,0 +1,101 @@
+# Laptop / CPU by default. Home PC with the NVIDIA GPU: COMPOSE_FILE=compose.yaml:compose.gpu.yaml in .env
+name: recorder
+
+x-no-audio-on-disk: &no-audio-on-disk
+  # no swap for the containers that hold audio (cgroup v2: memory.swap.max = memswap_limit - mem_limit = 0)
+  # and no core dumps
+  ulimits:
+    core: 0
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: recorder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: recorder
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recorder -d recorder"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: { context: ./server, target: api }
+    image: recorder-api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD}@db:5432/recorder
+      RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
+    volumes:
+      - ./config:/config:ro
+      - ./web:/web:ro
+      - spool:/spool
+    <<: *no-audio-on-disk
+    mem_limit: 1g
+    memswap_limit: 1g
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      retries: 30
+    restart: unless-stopped
+
+  worker:
+    build: { context: ./server, target: worker, args: { VARIANT: cpu } }
+    image: recorder-worker
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD}@db:5432/recorder
+      RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
+    volumes:
+      - ./config:/config:ro
+      - spool:/spool
+      - models:/models
+    <<: *no-audio-on-disk
+    mem_limit: ${WORKER_MEM_LIMIT:-12g}
+    memswap_limit: ${WORKER_MEM_LIMIT:-12g}
+    depends_on:
+      api: { condition: service_healthy }
+      ollama: { condition: service_started }
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:${OLLAMA_TAG:-0.34.2}
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "${HTTPS_PORT:-8443}:443"
+    environment:
+      RECORDER_SITE: ${RECORDER_SITE:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
+  models: {}
+  ollama: {}
+  caddy_data: {}
+  caddy_config: {}
+  spool:
+    # RAM only: raw audio never reaches a disk. `noswap` needs Linux >= 6.4.
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SPOOL_SIZE:-2g},noswap,uid=1000,gid=1000,mode=0700"

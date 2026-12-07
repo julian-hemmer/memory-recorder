@@ -1,0 +1,12 @@
+<article class="answer">
+  <p class="q">{{ q }}{% if now %} <small class="muted">(maintenant = {{ now|local }})</small>{% endif %}</p>
+  <p>{{ res.answer }}</p>
+  {% if res.citations %}
+  <p>
+    {% for c in res.citations %}
+      <a class="chip {{ c.type or '' }}" href="/?day={{ c.day }}#seg-{{ c.segment_id }}">{{ c.when }} · {{ c.speakers }} · {{ TYPE_FR[c.type] }}</a>
+    {% endfor %}
+  </p>
+  {% endif %}
+  <small class="muted">{{ res.latency_ms }} ms · {{ res.context_ids|length }} extraits en contexte{% if res.error %} · <span class="ko">{{ res.error }}</span>{% endif %}</small>
+</article>

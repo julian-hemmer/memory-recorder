@@ -1,0 +1,19 @@
+# Home PC (Quadro RTX 4000, 8 GB): Whisper and Ollama on the GPU. Needs the NVIDIA Container Toolkit
+# (or Docker Desktop + WSL2 on Windows, with swap=0 in .wslconfig). Use with RECORDER_PROFILE=home-gpu.
+services:
+  worker:
+    build: { args: { VARIANT: gpu } }
+    image: recorder-worker-gpu
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+
+  ollama:
+    environment:
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]

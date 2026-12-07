@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/?day={{ (s.start_at|local)[:10] }}#seg-{{ s.id }}">← journée du {{ s.start_at|frshort }}</a></p>
+{% include "_segment.html" %}
+{% endblock %}

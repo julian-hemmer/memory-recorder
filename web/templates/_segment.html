@@ -1,0 +1,45 @@
+{% set uncertain = s.type_confidence is not none and s.type_confidence < settings.classification.uncertain_below %}
+<article class="seg {{ s.type or 'none' }}{% if uncertain %} uncertain{% endif %}" id="seg-{{ s.id }}">
+  <div class="seg-head">
+    <span class="time">{{ s.start_at|hm }}–{{ s.end_at|hm }}</span>
+    {% if s.type %}
+      <span class="badge {{ s.type }}" title="{{ 'incertain' if uncertain else '' }}">{{ TYPE_FR[s.type] }} · {{ '%.0f'|format(s.type_confidence * 100) }} %</span>
+    {% else %}
+      <span class="badge none">non classé</span>
+    {% endif %}
+    {% if s.importance %}<span class="imp" title="importance {{ s.importance }}/5">{{ '★' * s.importance }}</span>{% endif %}
+    <span class="spacer"></span>
+    {% if label %}
+      <span class="label {{ 'unclear' if label == 'unclear' else ('ok' if label == s.type else 'ko') }}">vérité : {{ TYPE_FR.get(label, 'pas clair') }}</span>
+    {% endif %}
+    {% if not s.redacted %}
+    <button class="fb-btn outline" title="bien classé"
+            hx-post="/segments/{{ s.id }}/feedback" hx-vals='{"true_type": "{{ s.type }}"}'
+            hx-target="#seg-{{ s.id }}" hx-swap="outerHTML" {% if not s.type %}disabled{% endif %}>👍</button>
+    <details class="fb">
+      <summary title="mal classé : choisir la bonne étiquette">👎</summary>
+      <div class="fb-choices">
+        {% for t, name in [('work', 'travail'), ('personal', 'personnel'), ('unclear', 'pas clair')] %}
+        <button class="small {{ t }}" hx-post="/segments/{{ s.id }}/feedback" hx-vals='{"true_type": "{{ t }}"}'
+                hx-target="#seg-{{ s.id }}" hx-swap="outerHTML">{{ name }}</button>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  </div>
+  {% if s.redacted %}
+    <p class="muted">Personnel — contenu supprimé (drop_personal).</p>
+  {% else %}
+    {% if s.summary %}<p class="summary">{{ s.summary }}</p>{% endif %}
+    {% for e in s.events %}
+      <p class="event">📅 {{ e.what }}{% if e.when_at %} — {{ e.when_at|frshort }}{% if e.has_time %} {{ e.when_at|hm }}{% endif %}{% endif %}{% if e.when_text %} <small>(« {{ e.when_text }} »)</small>{% endif %}</p>
+    {% endfor %}
+    <div id="tr-{{ s.id }}">
+      <a href="#" hx-get="/segments/{{ s.id }}/transcript" hx-target="#tr-{{ s.id }}" hx-swap="innerHTML">transcription ({{ s.word_count }} mots)</a>
+    </div>
+  {% endif %}
+  <div class="seg-foot">
+    <button class="outline secondary small" hx-post="/segments/{{ s.id }}/delete" hx-confirm="Supprimer ce segment et sa transcription ?"
+            hx-target="#seg-{{ s.id }}" hx-swap="outerHTML">supprimer</button>
+  </div>
+</article>

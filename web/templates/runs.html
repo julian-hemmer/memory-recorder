@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Runs de classification</h2>
+<p class="muted">Un run = un prompt + un modèle + des paramètres. Tous sont notés sur les mêmes étiquettes (vos 👍/👎).
+Nouveau run : <code>make reclassify NAME="v2 …"</code> (ou <code>docker compose exec worker recorder reclassify --help</code>).</p>
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>#</th><th>Nom</th><th>Modèle</th><th>Prompt</th><th>Classés</th><th>Notés</th><th>Précision</th><th>Travail</th><th>Perso</th><th>Date</th><th></th></tr></thead>
+  <tbody>
+  {% for x in runs %}{% set rep = reports[x.id] %}
+    <tr>
+      <td>{{ x.id }}</td><td>{{ x.name }}{% if x.notes %}<br><small class="muted">{{ x.notes }}</small>{% endif %}</td>
+      <td>{{ x.model }}</td>
+      <td><details><summary><code>{{ x.prompt_hash }}</code></summary><pre class="prompt">{{ x.prompt }}
+
+{{ x.params|tojson(indent=2) }}</pre></details></td>
+      <td>{{ rep.classified }}</td><td>{{ rep.overall.n }}</td>
+      <td><b>{{ rep.overall.accuracy|pct }}</b></td><td>{{ rep.recall('work')|pct }}</td><td>{{ rep.recall('personal')|pct }}</td>
+      <td>{{ x.created_at|local }}</td>
+      <td>{% if x.is_active %}<span class="badge ok">actif</span>{% else %}
+        <form method="post" action="/runs/{{ x.id }}/activate" class="inline"><button class="small outline">activer</button></form>{% endif %}
+        <a href="/stats?run={{ x.id }}">stats</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if runs|length > 1 %}
+<form method="get" action="/runs/compare" class="inline">
+  Comparer
+  <select name="a">{% for x in runs %}<option value="{{ x.id }}" {% if loop.index == 2 %}selected{% endif %}>#{{ x.id }} {{ x.name }}</option>{% endfor %}</select>
+  et
+  <select name="b">{% for x in runs %}<option value="{{ x.id }}">#{{ x.id }} {{ x.name }}</option>{% endfor %}</select>
+  <button class="small">voir les désaccords</button>
+</form>
+{% endif %}
+{% endblock %}

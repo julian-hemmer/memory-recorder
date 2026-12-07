@@ -1,0 +1,164 @@
+# Central configuration. Everything that affects behaviour or performance lives here.
+# Precedence: this file  <  config/profiles/$RECORDER_PROFILE.yaml  <  env vars RECORDER__SECTION__KEY=value
+# (for example RECORDER__STT__MODEL=small). Secrets live in .env, never here.
+# Apply changes: `docker compose restart api worker`. The `recorder` CLI reads the files at each run.
+
+app:
+  timezone: Europe/Paris
+  language: fr
+
+ingest:
+  upload_interval_s: 60        # sent back to the device in every /ingest response
+  max_chunk_bytes: 4000000     # 60 s of raw 16 kHz 16-bit audio is 1.92 MB
+  spool_dir: /spool            # tmpfs only: raw audio never reaches a disk
+  sample_rate: 16000
+
+window:                        # chunks are batched into windows before transcription (and diarization in 1b)
+  length_s: 300
+  idle_flush_s: 120            # close a partial window when no chunk arrived for this long
+  max_gap_s: 30                # a bigger gap between two chunks closes the window
+  max_attempts: 3              # Stage A retries before the window's audio is dropped
+
+stt:                           # faster-whisper
+  model: large-v3-turbo        # small | medium | large-v3-turbo | large-v3
+  device: cpu                  # cpu | cuda
+  compute_type: int8           # cpu: int8 ; cuda: int8_float16 or float16
+  cpu_threads: 12
+  beam_size: 1
+  language: fr                 # null = auto-detect per window
+  vad_filter: true
+  vad_min_silence_ms: 500
+  word_timestamps: true        # kept for speaker alignment in phase 1b
+  condition_on_previous_text: false   # avoids repetition loops
+  max_no_speech_prob: 0.8      # drop sentences Whisper thinks are not speech
+  min_avg_logprob: -1.0        # drop very low-confidence sentences
+  hallucination_blocklist:     # classic French Whisper hallucinations on noise/silence
+    - "sous-titres réalisés par"
+    - "sous-titrage"
+    - "merci d'avoir regardé"
+    - "amara.org"
+    - "abonnez-vous"
+  download_root: /models/whisper
+
+segmenter:                     # a segment (classification unit) = consecutive sentences
+  split_gap_s: 20              # silence longer than this starts a new segment
+  max_s: 180                   # a segment never grows longer than this
+  min_s: 15                    # shorter segments are merged into their nearest neighbour...
+  merge_gap_s: 60              # ...if the silence between them is at most this
+
+llm:
+  base_url: http://ollama:11434
+  keep_alive: 30m
+  timeout_s: 300
+
+  classify:
+    model: qwen3.5:9b
+    temperature: 0
+    num_ctx: 4096
+    think: false
+    context_chars: 600         # tail of the previous segment given as context (transitions)
+    context_max_gap_s: 300     # ...only if it ended at most this long before
+    include_time_hint: false   # give weekday + hour to the model (A/B experiment)
+    few_shot: []               # list of {text, type, rationale}; appended to the prompt
+    prompt: |
+      Tu classes des extraits de conversations enregistrées par un micro porté par l'utilisateur (« moi »).
+      La transcription est automatique (Whisper) : elle contient des erreurs, des phrases coupées, et elle ne dit pas qui parle.
+
+      Ta tâche : dire si l'extrait parle de TRAVAIL ou de VIE PERSONNELLE.
+
+      work (travail) :
+      - le métier de l'utilisateur, ses projets, ses tâches, ses clients, ses fournisseurs ;
+      - les tâches, décisions, délais et réunions des collègues ;
+      - l'organisation du travail : planning, budget, recrutement, outils, process ;
+      - se plaindre du travail, d'un chef ou d'un projet ;
+      - tout cela même si la conversation a lieu au bar, au dîner ou le week-end.
+
+      personal (personnel) :
+      - amis, famille, couple, enfants, santé, loisirs, sport, vacances, sorties, logement, courses, démarches personnelles ;
+      - la vie privée des collègues (potins, week-end, famille) ;
+      - tout cela même si la conversation a lieu au bureau ou pendant une réunion.
+
+      Si l'extrait mélange les deux, choisis le sujet qui occupe la plus grande partie du temps de parole.
+      Le « contexte précédent » sert seulement à comprendre de quoi on parle : classe uniquement l'« extrait à classer ».
+
+      Réponds en JSON :
+      - rationale : une phrase courte, en français, qui justifie le choix ;
+      - type : "work" ou "personal" ;
+      - confidence : nombre entre 0 et 1 (0.5 = au hasard, 1 = certain).
+
+  summarize:
+    model: qwen3.5:9b
+    temperature: 0.2
+    num_ctx: 8192
+    think: false
+    prompt: |
+      Tu résumes des extraits de conversations enregistrées par un micro porté par l'utilisateur (« moi »).
+      La transcription est automatique : elle contient des erreurs et ne dit pas qui parle. Écris en français.
+
+      Réponds en JSON :
+      - importance : entier de 1 (bavardage sans intérêt) à 5 (décision, engagement, rendez-vous, information à retenir absolument) ;
+      - summary : résumé factuel en 1 à 3 phrases ;
+      - facts : faits utiles à retenir (chiffres, décisions, noms, préférences), en phrases courtes ; liste vide s'il n'y en a pas ;
+      - events : rendez-vous, réunions, échéances ou tâches datées qui sont mentionnés. Pour chacun :
+        - what : de quoi il s'agit ;
+        - when_text : l'expression telle qu'elle est dite (« demain 15 h », « jeudi matin ») ;
+        - when_iso : date et heure en ISO 8601 (AAAA-MM-JJTHH:MM) calculées à partir de la date de l'enregistrement ;
+          seulement la date (AAAA-MM-JJ) si l'heure n'est pas dite ; chaîne vide si c'est impossible à dater.
+      N'invente rien qui ne soit pas dans l'extrait.
+
+  ask:
+    model: qwen3.5:9b
+    temperature: 0.1
+    num_ctx: 16384
+    think: false
+    top_k: 8                   # segments given to the model after hybrid search
+    candidates: 20             # hits taken from each of vector search and full-text search
+    max_segment_chars: 1500
+    prompt: |
+      Tu es la mémoire de l'utilisateur. Tu réponds à ses questions sur ses journées et ses conversations,
+      uniquement à partir des extraits fournis.
+      Les extraits viennent d'une transcription automatique : ils peuvent contenir des erreurs,
+      et le locuteur est souvent inconnu (« ? »).
+      Chaque extrait commence par un identifiant [S123], la date, l'heure, le type (travail / personnel) et les locuteurs.
+      La liste « Événements » contient les rendez-vous datés extraits des conversations.
+
+      Règles :
+      - Réponds en français, brièvement et précisément (heure, nom, chiffre).
+      - Donne l'heure de l'extrait d'où vient l'information, et qui parlait quand c'est connu.
+      - Si les extraits ne permettent pas de répondre, dis-le simplement, sans inventer.
+      - citations : identifiants numériques des extraits utilisés (pour [S123], écris 123).
+
+embeddings:
+  model: bge-m3                # served by Ollama; changing it means re-embedding, not migrating
+  batch_size: 16
+
+classification:
+  drop_personal: false         # true = personal segments keep only time range + type
+  uncertain_below: 0.6         # badge shown as uncertain under this confidence
+  target_accuracy: 0.9
+
+# ---- phase 1b (speaker recognition); read but unused until then ----
+diarization:
+  enabled: false
+  pipeline: pyannote/speaker-diarization-community-1
+  embedding_model: speechbrain/spkrec-ecapa-voxceleb
+  min_speakers: 1
+  max_speakers: 6
+
+matching:
+  threshold: 0.70
+  uncertain_below: 0.80
+  max_embeddings_per_person: 10
+
+gpu:
+  handoff: false               # true: unload Whisper before LLM work and the LLM before Whisper (8 GB VRAM)
+
+worker:
+  poll_s: 2
+  classify_batch: 4
+  summarize_batch: 4
+  embed_batch: 16
+
+web:
+  session_days: 30
+  https_only_cookies: true     # false only for plain-http local dev
