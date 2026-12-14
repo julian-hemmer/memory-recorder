@@ -18,6 +18,9 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # paths-filter lists the PR's files through the API
     outputs:
       firmware: ${{ steps.filter.outputs.firmware }}
       relay: ${{ steps.filter.outputs.relay }}
@@ -105,7 +108,7 @@ jobs:
         working-directory: relay
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: relay/uv.lock
@@ -122,21 +125,25 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - run: uv sync --locked
       - run: uv run mypy
       - run: uv run pytest
-      - name: docker image builds
+      - name: docker image builds and answers /healthz
         working-directory: .
-        run: docker build -f server/Dockerfile .
+        run: |
+          docker build -t server:ci -f server/Dockerfile .
+          docker run -d --name server -p 8000:8000 server:ci
+          for i in $(seq 1 30); do curl -sf localhost:8000/healthz && exit 0; sleep 1; done
+          docker logs server; exit 1
 
   # The single required check: green when every job that had to run passed.
   ci-ok:
     if: always()
-    needs: [pre-commit, secrets, firmware-build, firmware-host-tests, relay, server]
+    needs: [changes, pre-commit, secrets, firmware-build, firmware-host-tests, relay, server]
     runs-on: ubuntu-latest
     steps:
       - name: all required jobs passed
