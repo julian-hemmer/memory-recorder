@@ -1,0 +1,111 @@
+# Database
+
+PostgreSQL 17 with the [pgvector](https://github.com/pgvector/pgvector) extension (`pgvector/pgvector:pg17`, the image
+used by `compose.yaml`). Access goes through SQLAlchemy 2 and psycopg 3; the schema is versioned with Alembic.
+Audio never reaches the database: only transcripts, summaries, events, voice embeddings and device state.
+
+## Schema
+
+```mermaid
+erDiagram
+    devices ||--o{ recordings : "one per boot"
+    recordings ||--o{ windows : "transcription units"
+    recordings ||--o{ segments : "conversations"
+    windows ||--o{ utterances : ""
+    segments |o--o{ utterances : ""
+    segments ||--o{ events : ""
+    segments ||--o{ text_embeddings : ""
+    segments ||--o{ name_evidence : ""
+    voices |o--o{ utterances : "attributed to"
+    voices ||--o{ voice_embeddings : ""
+    voices ||--o{ name_evidence : ""
+    utterances |o--o{ voice_embeddings : "source"
+    utterances |o--o{ name_evidence : "cue"
+```
+
+| Table | Holds |
+|---|---|
+| `devices` | one row per pin (`pin-a1b2c3`): relay, firmware, last telemetry, mute and sleep state |
+| `recordings` | one per device boot (`boot_id`), with the timezone used to resolve relative dates |
+| `windows` | a few minutes of chunks put together for Whisper; doubles as the work queue |
+| `utterances` | transcribed speech with word timestamps, diarisation slot, optional voice and conversation |
+| `segments` | conversations: time range, summary, key facts |
+| `events` | dated things extracted from a conversation (`when_text` as heard, `when_at` resolved) |
+| `voices`, `voice_embeddings` | people the system recognises and their voice vectors, each tagged with its model |
+| `name_evidence` | cues such as "Salut Marc" accumulated per voice before a name is suggested |
+| `text_embeddings` | one vector per conversation and model, for semantic search |
+
+## Conventions
+
+- **Keys**: `bigint GENERATED ALWAYS AS IDENTITY`. `devices.id` is the protocol's device id, checked against
+  `[A-Za-z0-9_-]{1,64}`.
+- **Time**: always `timestamptz`; connections run in UTC. The recording's `timezone` is stored next to it.
+- **Names**: one naming convention on the metadata (`pk_`, `fk_`, `uq_`, `ck_`, `ix_` prefixes), so constraints get the
+  same name everywhere and migrations can drop them. A test enforces it.
+- **Enumerations** are `text` with a `CHECK` (`windows.status`, `name_evidence.cue`): changing a native enum needs a
+  table-locking migration, changing a check does not.
+- **Foreign keys** are indexed (a test checks every one), and deletions are decided in the database, not in Python.
+
+## Deletion
+
+| Delete | What follows |
+|---|---|
+| a device or a recording | its windows, conversations, utterances, events, embeddings, name evidence |
+| a conversation (or a time range of them) | its utterances, events, text embeddings, name evidence; the windows stay |
+| a voice | its embeddings and name evidence; utterances stay with `voice_id` set to null |
+| an utterance | embeddings and evidence that pointed at it keep existing, with the link set to null |
+
+## Search
+
+- **Full text**: `utterances.fts` and `segments.summary_fts` are generated columns,
+  `to_tsvector('french', …)`, with GIN indexes. The configuration is explicit because a generated column needs an
+  immutable expression.
+- **Vectors**: columns are plain `vector` (any dimension) and every row records its `model`. Postgres can only index
+  a fixed dimension, so the configured model gets a partial HNSW index on a cast:
+
+  ```sql
+  CREATE INDEX ix_text_embeddings_bge_m3_hnsw ON text_embeddings
+      USING hnsw ((embedding::vector(1024)) vector_cosine_ops) WHERE model = 'bge-m3';
+  ```
+
+  A check constraint keeps that model's rows at 1024 dimensions, and queries must repeat the cast and the
+  `WHERE model = 'bge-m3'` to use the index. Changing the embedding model means a migration (new check, new index) and
+  re-embedding. Voice embeddings stay unindexed: a few hundred vectors are searched exactly.
+
+## Work queue
+
+`windows.status` (`pending`, `processing`, `done`, `failed`) with `attempts` and `locked_until` is the queue; a partial
+index covers only the open windows. Workers claim with `FOR UPDATE SKIP LOCKED` and a lease, so two workers never take
+the same window and a crashed worker's window becomes claimable again when its lease expires (the claim statement is
+exercised in `tests/db/test_queue.py`). Handlers must be idempotent. `NOTIFY` may wake workers up, but the table stays
+the source of truth.
+
+## Working with migrations
+
+From `server/`, with `DATABASE_URL` set (see `.env.example`; the database must be reachable):
+
+```bash
+uv run alembic upgrade head                                  # apply
+uv run alembic downgrade -1                                  # undo the last one
+uv run alembic revision --autogenerate -m "add voices.note"  # draft from the models, then review it
+uv run alembic check                                         # fails when models and migrations disagree
+uv run alembic upgrade head --sql                            # print the SQL without connecting
+```
+
+In the container: `docker compose run --rm server alembic -c /app/server/alembic.ini upgrade head`.
+
+Review every autogenerated migration: renames appear as a drop plus an add, and expression indexes and generated
+columns are not always detected. Write a working `downgrade()`.
+
+## Tests
+
+`uv run pytest tests/db` needs Docker (testcontainers starts `pgvector/pgvector:pg17`) or a reachable PostgreSQL in
+`TEST_DATABASE_URL`, whose user can create databases (CI uses a service container). One migrated template database is
+built per run and every test gets a copy of it. The suite covers:
+
+- migrations with pytest-alembic: single head, upgrade, model and DDL in sync, up/down consistency, and the command
+  line path (`upgrade`, `check`, `downgrade`, offline SQL)
+- structure: primary keys, indexed foreign keys, constraint names
+- every constraint, with rows that must be rejected
+- deletion behaviour of every foreign key
+- French full-text matching, HNSW and GIN index usage, the queue claim under concurrency
