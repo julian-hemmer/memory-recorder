@@ -71,16 +71,25 @@ menu "Memory recorder"
                 505 samples (31.6 ms) and 256 bytes per block. 317 blocks = 10.005 s = 81152 bytes
                 (docs/protocol/ble.md, "Chunks").
 
+        config MR_CHUNK_PSRAM_RESERVE_KB
+            int "PSRAM left free by the chunk buffer (KB)"
+            range 0 4096
+            default 256
+            help
+                The chunk buffer takes the largest free PSRAM block at boot, minus this. With the default 60 s
+                USB dump ring it holds about 12 minutes; with the ring off (MR_DUMP_RING_S = 0), about 15.
+
     endmenu
 
     menu "USB audio dump"
 
         config MR_DUMP_RING_S
-            int "Recent audio kept in PSRAM (s)"
-            range 5 120
+            int "Recent audio kept in PSRAM (s), 0 = off"
+            range 0 120
             default 60
             help
-                Size of the ring the console command `dump` reads (32 KB per second).
+                Size of the ring the console command `dump` reads (32 KB per second). It is taken from the PSRAM
+                the chunk buffer would otherwise use: set 0 once listening tests are done.
 
         config MR_DUMP_HOLD_S
             int "Release a dump after (s) without a read"

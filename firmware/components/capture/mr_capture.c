@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mr_chunker.h"
+#include "mr_chunkstore.h"
 #include "mr_dsp.h"
 #include "mr_pcm_ring.h"
 #include "sdkconfig.h"
@@ -88,18 +89,26 @@ static bool store(const int16_t *pcm, size_t n) {
         s_frozen = false;
         expired = true;
     }
-    if (!s_frozen) {
+    if (!s_frozen && s_ring.cap > 0) {
         mr_pcm_ring_write(&s_ring, pcm, n);
     }
     xSemaphoreGive(s_ring_lock);
     return expired;
 }
 
-// Chunks have nowhere to go until the PSRAM chunk buffer (#4): log them.
 static void on_chunk(const mr_chunk_header_t *h, const uint8_t *payload, void *ctx) {
-    ESP_LOGI(TAG, "chunk %" PRIu32 ": %" PRIu32 " samples from %" PRIu64 " ms, %" PRIu32 " bytes, crc %08" PRIx32 "%s",
+    mr_chunkbuf_put_result_t r = mr_chunkstore_put(h, payload, NULL);
+    mr_chunkbuf_status_t st;
+    mr_chunkstore_status(&st);
+    ESP_LOGI(TAG,
+             "chunk %" PRIu32 ": %" PRIu32 " samples from %" PRIu64 " ms, %" PRIu32 " bytes, crc %08" PRIx32
+             "%s; buffer %u/%u, dropped %" PRIu32 "%s",
              h->seq, h->n_samples, h->start_uptime_ms, h->payload_len, h->crc32,
-             (h->flags & MR_CHUNK_FLAG_GAP_BEFORE) ? ", GAP_BEFORE" : "");
+             (h->flags & MR_CHUNK_FLAG_GAP_BEFORE) ? ", GAP_BEFORE" : "", st.ready_chunks, st.capacity_chunks,
+             st.dropped_chunks,
+             r == MR_CHUNKBUF_TOO_BIG                 ? " (NOT STORED)"
+             : r == MR_CHUNKBUF_STORED_DROPPED_OLDEST ? " (buffer full: oldest dropped)"
+                                                      : "");
 }
 
 static void capture_task(void *arg) {
@@ -167,14 +176,18 @@ static void capture_task(void *arg) {
 }
 
 esp_err_t mr_capture_start(uint32_t boot_id) {
-    int16_t *ring = heap_caps_malloc(RING_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    int16_t *ring = RING_SAMPLES ? heap_caps_malloc(RING_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM) : NULL;
     uint8_t *payload = heap_caps_malloc((size_t)CONFIG_MR_CHUNK_BLOCKS * IMA_ADPCM_BLOCK_BYTES, MALLOC_CAP_SPIRAM);
     s_ring_lock = xSemaphoreCreateMutex();
-    if (!ring || !payload || !s_ring_lock) {
+    if ((RING_SAMPLES && !ring) || !payload || !s_ring_lock) {
         ESP_LOGE(TAG, "no memory for the %d s ring or the chunk payload", CONFIG_MR_DUMP_RING_S);
         return ESP_ERR_NO_MEM;
     }
     mr_pcm_ring_init(&s_ring, ring, RING_SAMPLES);
+    // the chunk buffer takes the PSRAM left after the ring and the chunker
+    ESP_RETURN_ON_ERROR(mr_chunkstore_init((size_t)CONFIG_MR_CHUNK_BLOCKS * IMA_ADPCM_BLOCK_BYTES,
+                                           (size_t)CONFIG_MR_CHUNK_PSRAM_RESERVE_KB * 1024),
+                        TAG, "chunk buffer");
     mr_chunker_init(&s_chunker, boot_id, MR_CAPTURE_RATE_HZ, payload, CONFIG_MR_CHUNK_BLOCKS, on_chunk, NULL);
     mr_capture_set_gain_db(CONFIG_MR_MIC_GAIN_DB);
 

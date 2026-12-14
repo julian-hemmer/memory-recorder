@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mr_capture.h"
+#include "mr_chunkstore.h"
 #include "mr_dumpfmt.h"
 #include "sdkconfig.h"
 
@@ -55,6 +56,10 @@ static void end_dump(void) {
 }
 
 static void cmd_dump(const char *arg) {
+    if (CONFIG_MR_DUMP_RING_S == 0) {
+        err_line("dump disabled (CONFIG_MR_DUMP_RING_S = 0)");
+        return;
+    }
     int seconds = *arg ? atoi(arg) : CONFIG_MR_DUMP_RING_S;
     if (seconds <= 0 || seconds > CONFIG_MR_DUMP_RING_S) {
         char msg[48];
@@ -89,6 +94,33 @@ static void cmd_frame(const char *arg) {
     }
 }
 
+static void cmd_chunks(void) {
+    mr_chunkbuf_status_t st;
+    mr_chunkstore_status(&st);
+    if (st.ready_chunks == 0) {
+        printf("buffer empty, capacity %u chunks, dropped %" PRIu32 "\n", st.capacity_chunks, st.dropped_chunks);
+    } else {
+        printf("buffer %u/%u chunks: seq %" PRIu32 "..%" PRIu32 ", dropped %" PRIu32 "\n", st.ready_chunks,
+               st.capacity_chunks, st.oldest_seq, st.newest_seq, st.dropped_chunks);
+    }
+}
+
+// As the relay's ACK, to test the buffer without BLE. `ack all` frees everything.
+static void cmd_ack(const char *arg) {
+    if (strcmp(arg, "all") == 0) {
+        uint32_t seq, len, n = 0;
+        while (mr_chunkstore_find_from(0, &seq, &len) && mr_chunkstore_ack(seq)) {
+            n++;
+        }
+        printf("acked %" PRIu32 " chunks\n", n);
+    } else if (*arg) {
+        uint32_t seq = (uint32_t)strtoul(arg, NULL, 10);
+        printf("ack %" PRIu32 ": %s\n", seq, mr_chunkstore_ack(seq) ? "OK" : "NOT_FOUND");
+    } else {
+        printf("usage: ack <seq> | ack all\n");
+    }
+}
+
 static void cmd_gain(const char *arg) {
     if (*arg) {
         int db = atoi(arg);
@@ -105,6 +137,8 @@ static void cmd_help(void) {
     printf(
         "commands:\n"
         "  gain [dB]       show or set the microphone gain (0..48, default %d)\n"
+        "  chunks          chunk buffer: waiting chunks, capacity, dropped\n"
+        "  ack <seq>|all   free chunks as the relay's ACK would\n"
         "  dump [seconds]  print the most recent audio as MRDUMP lines (use tools/serial_dump.py)\n"
         "  frame <i>       print frame i of the current dump again\n"
         "  resume          end the dump: record to the ring again, logs back on\n",
@@ -133,6 +167,10 @@ static void run(char *line) {
         cmd_frame(arg);
     } else if (strcmp(line, "resume") == 0) {
         end_dump();
+    } else if (strcmp(line, "chunks") == 0) {
+        cmd_chunks();
+    } else if (strcmp(line, "ack") == 0) {
+        cmd_ack(arg);
     } else if (strcmp(line, "gain") == 0) {
         cmd_gain(arg);
     } else if (strcmp(line, "help") == 0) {

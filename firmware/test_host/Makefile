@@ -10,7 +10,7 @@ DUMPFMT_INC := -I$(C)/dumpfmt/include -I$(C)/crc32/include
 CHUNKER_SRC := $(C)/chunker/mr_chunker.c $(ADPCM)/ima_adpcm.c $(C)/crc32/mr_crc32.c
 CHUNKER_INC := -I$(C)/chunker/include -I$(ADPCM)/include -I$(C)/crc32/include
 
-TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker
+TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker $(BUILD)/test_chunkbuf
 
 .PHONY: test clean
 test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin $(BUILD)/chunk_stdin
@@ -37,6 +37,9 @@ $(BUILD)/dump_stdin: dump_stdin.c $(DUMPFMT_SRC) $(C)/dumpfmt/include/mr_dumpfmt
 
 $(BUILD)/test_chunker: test_chunker.c test_util.h adpcm_ref.h $(CHUNKER_SRC) $(C)/chunker/include/mr_chunker.h | $(BUILD)
 	$(CC) $(CFLAGS) $(CHUNKER_INC) $(CHUNKER_SRC) test_chunker.c -lm -o $@
+
+$(BUILD)/test_chunkbuf: test_chunkbuf.c test_util.h $(C)/chunkbuf/mr_chunkbuf.c $(C)/chunkbuf/include/mr_chunkbuf.h $(CHUNKER_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(CHUNKER_INC) -I$(C)/chunkbuf/include $(C)/chunkbuf/mr_chunkbuf.c $(CHUNKER_SRC) test_chunkbuf.c -o $@
 
 $(BUILD)/chunk_stdin: chunk_stdin.c $(CHUNKER_SRC) $(C)/chunker/include/mr_chunker.h | $(BUILD)
 	$(CC) $(CFLAGS) $(CHUNKER_INC) $(CHUNKER_SRC) chunk_stdin.c -o $@
