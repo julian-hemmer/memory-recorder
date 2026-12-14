@@ -75,9 +75,12 @@ pre-commit install
 - `ci.yml`: pre-commit hooks (ruff, clang-format, whitespace…), secret scan of the whole history (gitleaks),
   and, only for the areas the PR touches: firmware build in `espressif/idf:v6.1.1` + host C tests, relay and
   server `mypy` + `pytest`. The `ci-ok` job sums them up; it is the required check.
-- `pr-title.yml`: the PR title follows Conventional Commits.
+- `pr-title.yml`: the PR title follows Conventional Commits (re-run when the title is edited).
 - `release.yml`: release-please, then firmware binaries attached to the GitHub release and the server image pushed
   to GHCR.
+
+Actions are pinned to a commit SHA with the version in a comment (`uses: owner/action@<sha> # v1.2.3`), so a
+moved tag cannot inject code into our workflows. Dependabot updates the SHA and the comment together.
 
 ## Privacy rules for contributors
 
