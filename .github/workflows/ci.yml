@@ -18,6 +18,9 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # paths-filter lists the PR's files through the API
     outputs:
       firmware: ${{ steps.filter.outputs.firmware }}
       relay: ${{ steps.filter.outputs.relay }}
@@ -140,7 +143,7 @@ jobs:
   # The single required check: green when every job that had to run passed.
   ci-ok:
     if: always()
-    needs: [pre-commit, secrets, firmware-build, firmware-host-tests, relay, server]
+    needs: [changes, pre-commit, secrets, firmware-build, firmware-host-tests, relay, server]
     runs-on: ubuntu-latest
     steps:
       - name: all required jobs passed
