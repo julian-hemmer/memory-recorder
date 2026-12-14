@@ -61,6 +61,18 @@ menu "Memory recorder"
 
     endmenu
 
+    menu "Chunks"
+
+        config MR_CHUNK_BLOCKS
+            int "IMA ADPCM blocks per chunk"
+            range 1 1000
+            default 317
+            help
+                505 samples (31.6 ms) and 256 bytes per block. 317 blocks = 10.005 s = 81152 bytes
+                (docs/protocol/ble.md, "Chunks").
+
+    endmenu
+
     menu "USB audio dump"
 
         config MR_DUMP_RING_S

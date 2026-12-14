@@ -36,6 +36,10 @@ jobs:
               - '.github/workflows/ci.yml'
             relay:
               - 'relay/**'
+              - 'firmware/components/chunker/**'
+              - 'firmware/components/adpcm/**'
+              - 'firmware/components/crc32/**'
+              - 'firmware/test_host/chunk_stdin.c'
               - 'ruff.toml'
               - '.github/workflows/ci.yml'
             server:

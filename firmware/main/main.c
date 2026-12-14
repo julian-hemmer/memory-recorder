@@ -1,12 +1,14 @@
 // Memory recorder pin.
-// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md), captures the microphone into a ring of
-// recent audio that the USB console can dump, and blinks the LED. Chunks, buffer and GATT come next (docs/ROADMAP.md).
+// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md), captures the microphone into ADPCM chunks
+// and a ring of recent audio that the USB console can dump, and blinks the LED. Chunks, buffer and GATT come next
+// (docs/ROADMAP.md).
 #include <inttypes.h>
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "esp_psram.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mr_ble.h"
@@ -33,7 +35,9 @@ void app_main(void) {
     configure_power();
     mr_led_init();
     ESP_ERROR_CHECK(mr_ble_start());
-    ESP_ERROR_CHECK(mr_capture_start());
+    // after BLE start: with the radio on, esp_random() is a true random number
+    uint32_t boot_id = esp_random();
+    ESP_ERROR_CHECK(mr_capture_start(boot_id));
     ESP_ERROR_CHECK(mr_console_start());
 
     for (;;) {

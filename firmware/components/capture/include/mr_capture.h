@@ -1,5 +1,6 @@
-// Microphone capture: I2S0 PDM RX at 16 kHz, high-pass + gain, level log every period, and a ring of the most
-// recent audio in PSRAM that the USB dump (console `dump`) reads. Pins and settings: menuconfig "Memory recorder".
+// Microphone capture: I2S0 PDM RX at 16 kHz, high-pass + gain, level log every period, ADPCM chunks
+// (docs/protocol/ble.md), and a ring of the most recent PCM in PSRAM that the USB dump (console `dump`) reads. Pins and
+// settings: menuconfig "Memory recorder".
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -8,7 +9,8 @@
 
 #define MR_CAPTURE_RATE_HZ 16000
 
-esp_err_t mr_capture_start(void);
+// boot_id goes into every chunk header (docs/protocol/ble.md, "Chunks").
+esp_err_t mr_capture_start(uint32_t boot_id);
 
 // Changes the gain while running (the Kconfig value is the default at boot).
 void mr_capture_set_gain_db(int db);
