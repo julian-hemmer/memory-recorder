@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+binary="$root/target/release/recorder"
+
+if [ ! -x "$binary" ]; then
+    (cd "$root" && cargo build --release -q -p recorder-host)
+fi
+
+exec "$binary" "$@"
