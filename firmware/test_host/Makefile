@@ -1,18 +1,37 @@
 # Host tests for the pure-C components: make -C firmware/test_host test
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11 -D_DEFAULT_SOURCE
+PYTHON ?= python3
 BUILD := build
-ADPCM := ../components/adpcm
+C := ../components
+ADPCM := $(C)/adpcm
+DUMPFMT_SRC := $(C)/dumpfmt/mr_dumpfmt.c $(C)/crc32/mr_crc32.c
+DUMPFMT_INC := -I$(C)/dumpfmt/include -I$(C)/crc32/include
+
+TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt
 
 .PHONY: test clean
-test: $(BUILD)/test_adpcm $(BUILD)/encode_stdin
-	$(BUILD)/test_adpcm
+test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin
+	@set -e; for t in $(TESTS); do $$t; done
+	$(PYTHON) test_dump_roundtrip.py $(BUILD)/dump_stdin
 
 $(BUILD)/test_adpcm: test_adpcm.c $(ADPCM)/ima_adpcm.c $(ADPCM)/include/ima_adpcm.h | $(BUILD)
 	$(CC) $(CFLAGS) -I$(ADPCM)/include $(ADPCM)/ima_adpcm.c test_adpcm.c -lm -o $@
 
 $(BUILD)/encode_stdin: encode_stdin.c $(ADPCM)/ima_adpcm.c | $(BUILD)
 	$(CC) $(CFLAGS) -I$(ADPCM)/include $(ADPCM)/ima_adpcm.c encode_stdin.c -o $@
+
+$(BUILD)/test_dsp: test_dsp.c test_util.h $(C)/dsp/mr_dsp.c $(C)/dsp/include/mr_dsp.h | $(BUILD)
+	$(CC) $(CFLAGS) -I$(C)/dsp/include $(C)/dsp/mr_dsp.c test_dsp.c -lm -o $@
+
+$(BUILD)/test_pcm_ring: test_pcm_ring.c test_util.h $(C)/pcm_ring/mr_pcm_ring.c $(C)/pcm_ring/include/mr_pcm_ring.h | $(BUILD)
+	$(CC) $(CFLAGS) -I$(C)/pcm_ring/include $(C)/pcm_ring/mr_pcm_ring.c test_pcm_ring.c -o $@
+
+$(BUILD)/test_dumpfmt: test_dumpfmt.c test_util.h $(DUMPFMT_SRC) $(C)/dumpfmt/include/mr_dumpfmt.h | $(BUILD)
+	$(CC) $(CFLAGS) $(DUMPFMT_INC) $(DUMPFMT_SRC) test_dumpfmt.c -o $@
+
+$(BUILD)/dump_stdin: dump_stdin.c $(DUMPFMT_SRC) $(C)/dumpfmt/include/mr_dumpfmt.h | $(BUILD)
+	$(CC) $(CFLAGS) $(DUMPFMT_INC) $(DUMPFMT_SRC) dump_stdin.c -o $@
 
 $(BUILD):
 	mkdir -p $@

@@ -1,6 +1,6 @@
-// Memory recorder pin: bring-up skeleton.
-// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md) and blinks the LED.
-// Capture, buffer and the GATT service come next (see docs/ROADMAP.md).
+// Memory recorder pin.
+// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md), captures the microphone into a ring of
+// recent audio that the USB console can dump, and blinks the LED. Chunks, buffer and GATT come next (docs/ROADMAP.md).
 #include <inttypes.h>
 
 #include "esp_app_desc.h"
@@ -10,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mr_ble.h"
+#include "mr_capture.h"
+#include "mr_console.h"
 #include "mr_led.h"
 
 static const char *TAG = "main";
@@ -31,6 +33,8 @@ void app_main(void) {
     configure_power();
     mr_led_init();
     ESP_ERROR_CHECK(mr_ble_start());
+    ESP_ERROR_CHECK(mr_capture_start());
+    ESP_ERROR_CHECK(mr_console_start());
 
     for (;;) {
         mr_led_set(true);
