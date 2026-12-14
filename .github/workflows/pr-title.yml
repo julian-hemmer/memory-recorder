@@ -1,10 +1,10 @@
 name: PR title
 
 # The PR title becomes the squash commit on main: it must follow Conventional Commits (CONTRIBUTING.md).
-# pull_request_target runs with the base repository's token, also for PRs from forks: never check out or run
-# the PR's code in this workflow.
+# Plain pull_request (read-only token, also for forks): GitHub blocks pull_request_target on public repositories
+# by default, and checking a title needs no write access.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
