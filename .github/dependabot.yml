@@ -16,3 +16,7 @@ updates:
     directory: /server
     schedule: { interval: monthly }
     commit-message: { prefix: chore, include: scope }
+    ignore:
+      # Python upgrades are deliberate (both Dockerfile stages + requires-python), see server/Dockerfile
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]

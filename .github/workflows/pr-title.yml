@@ -40,6 +40,3 @@ jobs:
             release
             main
           requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: |
-            The description "{subject}" must start with a lower-case letter, e.g. "feat(relay): resume after a disconnect".

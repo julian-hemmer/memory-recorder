@@ -1,6 +1,9 @@
 # Build from the repository root: docker build -f server/Dockerfile .
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS build
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv
+# Both stages use the same Python image: the virtualenv built in the first one runs in the second.
+# Upgrading Python is a deliberate change (both FROM lines + requires-python), not a Dependabot bump.
+FROM python:3.12-slim-bookworm AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv UV_PYTHON_DOWNLOADS=never
 WORKDIR /app/server
 COPY server/pyproject.toml server/uv.lock server/version.txt server/README.md ./
 RUN uv sync --locked --no-dev --no-install-project
