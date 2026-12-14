@@ -6,11 +6,15 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.115",
     "jinja2>=3.1",
     "numpy>=2.1",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.10",
     "pyyaml>=6.0",
+    "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.34",
 ]
 
@@ -19,6 +23,8 @@ dev = [
     "httpx2>=2.18",
     "mypy>=1.15",
     "pytest>=8.3",
+    "pytest-alembic>=0.13.2",
+    "testcontainers[postgres]>=4.15.0",
     "types-pyyaml>=6.0",
 ]
 
@@ -35,8 +41,16 @@ packages = ["src/recorder"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    "error",
+    "ignore:Expression #1 .* in index .ix_text_embeddings_bge_m3_hnsw.:UserWarning",
+]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "migrations"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pytest_alembic.*", "testcontainers.*", "docker.*"]
+ignore_missing_imports = true
