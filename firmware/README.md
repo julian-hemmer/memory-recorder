@@ -3,9 +3,10 @@
 The pin's firmware: ESP-IDF **v6.1.1**, C, NimBLE, for the XIAO ESP32-S3 Sense ([hardware](../docs/hardware.md)).
 It captures audio, encodes it, buffers it in PSRAM and serves it over the [BLE protocol](../docs/protocol/ble.md).
 
-Current state: bring-up skeleton. It logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the
-service UUID, and blinks the LED every 2 s. Capture, buffer and GATT service are the next issues
-(label `area:firmware`).
+Current state: it logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the service UUID,
+blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s) into a ring of
+the last minute of audio that you can [download over USB](#listening-test-usb-dump). Chunks, buffer and GATT service
+are the next issues (label `area:firmware`).
 
 ## Build
 
@@ -81,11 +82,70 @@ nothing, check the antenna.
 | `components/adpcm/` | IMA ADPCM encoder, bit-exact with the server's decoder |
 | `components/ble/` | NimBLE peripheral: advertising, next the GATT service |
 | `components/led/` | user LED |
-| `test_host/` | host unit tests for pure-C components: `make -C test_host test` |
+| `components/capture/` | PDM microphone on I2S0, clean-up, level log, ring of recent audio in PSRAM |
+| `components/dsp/` | high-pass, saturating gain, level meter (pure C) |
+| `components/pcm_ring/` | ring of the most recent samples (pure C) |
+| `components/usb_console/` | line commands on the USB console: `gain`, `dump`, `frame`, `resume`, `help` |
+| `components/dumpfmt/` | text framing of the USB dump: base64 frames with CRC (pure C) |
+| `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C) |
+| `tools/serial_dump.py` | downloads the recent audio over USB into a WAV (`uv run`, PEP 723) |
+| `test_host/` | host unit tests for pure-C components and the dump round trip: `make -C test_host test` |
 | `version.txt` | firmware version (managed by release-please, shown in the boot log and in Status) |
 
 `sdkconfig` is generated and gitignored: put defaults in `sdkconfig.defaults`, and options of our own in
 `main/Kconfig.projbuild`.
+
+## Microphone level
+
+Every 10 s the log shows the level of the cleaned-up audio:
+
+```
+I (…) capture: rms -41.3 dBFS  peak -17.8 dBFS  clipped 0  overflows 0 (+0)  gain 20 dB  heap 283412  psram 6274316
+```
+
+- Speak normally at arm's length: the **peak** should land around **−20 to −6 dBFS** with `clipped 0`. Adjust live
+  in the monitor with `gain 26` (or `gain 14`), then put the value you keep in menuconfig
+  (`Memory recorder → Microphone → Gain at boot`, `CONFIG_MR_MIC_GAIN_DB`).
+- `overflows` must stay at 0 (lost DMA buffers: the capture task fell behind).
+- `all samples are zero` means the microphone answers on the other PDM slot: switch `MR_MIC_SLOT` to right.
+
+## Listening test (USB dump)
+
+The pin keeps the last 60 s of audio in PSRAM (`CONFIG_MR_DUMP_RING_S`). To hear it, without BLE or server:
+
+1. Record a scene: talk near the pin for a while (it records all the time from boot).
+2. **Close `idf.py monitor`** (only one program may use the port), then within a minute:
+
+   ```bash
+   uv run firmware/tools/serial_dump.py -s 30 -o pin.wav
+   ```
+
+   The tool sends `dump 30` to the console, receives base64 frames with a CRC each, asks again for damaged ones,
+   writes `pin.wav` (16 kHz mono) and prints its RMS and peak. It does not reset the board. During the dump the
+   ring stops recording and the logs are muted; both come back with `resume` (sent by the tool) or after 30 s.
+3. Compare with a phone recording of the same scene, from the same place. Do it **with and without the case**
+   (see [hardware](../docs/hardware.md#enclosure)): the case must not muffle the voices.
+
+Recordings are personal data: keep them out of the repository and delete them after the test.
+
+## Stopping everything
+
+| To stop | Do |
+|---|---|
+| `idf.py monitor` | `Ctrl+]` |
+| a container left running (monitor in another terminal, closed window) | `docker ps --filter ancestor=espressif/idf:v6.1.1` to see it, `docker stop $(docker ps -q --filter ancestor=espressif/idf:v6.1.1)` to stop it (`--rm` then deletes it) |
+| `serial_dump.py` | `Ctrl+C`: it still sends `resume` on the way out |
+| a dump left hanging (ring frozen, logs muted) | type `resume` in the monitor, or wait 30 s (`CONFIG_MR_DUMP_HOLD_S`) |
+| `relay scan` | ends by itself after 5 s; `Ctrl+C` otherwise |
+| a flash that failed part way | nothing to stop: close whatever holds the port and flash again (the board has no app until then) |
+| **the pin recording** | **unplug the USB-C**. There is no off or mute switch yet (#8) and no battery: without power it stops, and the audio in PSRAM is gone. Once a battery is soldered, unplugging is no longer enough |
+| the firmware for good | `idf.py -p /dev/ttyACM0 erase-flash`: the board then runs nothing until the next flash |
+
+Check that nothing uses the port any more: `fuser -v /dev/ttyACM0` prints nothing.
+
+To undo the PC setup from [Flash and monitor](#flash-and-monitor): `sudo systemctl enable --now ModemManager` and
+`sudo gpasswd -d $USER dialout` (log out and back in). Delete the WAV files of your listening tests (`rm pin.wav`):
+they are recordings of people.
 
 ## Code style
 
