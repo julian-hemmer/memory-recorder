@@ -79,6 +79,9 @@ pre-commit install
 - `release.yml`: release-please, then firmware binaries attached to the GitHub release and the server image pushed
   to GHCR.
 
+Actions are pinned to a commit SHA with the version in a comment (`uses: owner/action@<sha> # v1.2.3`), so a
+moved tag cannot inject code into our workflows. Dependabot updates the SHA and the comment together.
+
 ## Privacy rules for contributors
 
 Never commit audio, transcripts, voice embeddings or anything recorded from real people, not even in tests or
