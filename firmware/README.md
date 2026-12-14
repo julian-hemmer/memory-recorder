@@ -97,6 +97,25 @@ The pin keeps the last 60 s of audio in PSRAM (`CONFIG_MR_DUMP_RING_S`). To hear
 
 Recordings are personal data: keep them out of the repository and delete them after the test.
 
+## Stopping everything
+
+| To stop | Do |
+|---|---|
+| `idf.py monitor` | `Ctrl+]` |
+| a container left running (monitor in another terminal, closed window) | `docker ps --filter ancestor=espressif/idf:v6.1.1` to see it, `docker stop $(docker ps -q --filter ancestor=espressif/idf:v6.1.1)` to stop it (`--rm` then deletes it) |
+| `serial_dump.py` | `Ctrl+C`: it still sends `resume` on the way out |
+| a dump left hanging (ring frozen, logs muted) | type `resume` in the monitor, or wait 30 s (`CONFIG_MR_DUMP_HOLD_S`) |
+| `relay scan` | ends by itself after 5 s; `Ctrl+C` otherwise |
+| a flash that failed part way | nothing to stop: close whatever holds the port and flash again (the board has no app until then) |
+| **the pin recording** | **unplug the USB-C**. There is no off or mute switch yet (#8) and no battery: without power it stops, and the audio in PSRAM is gone. Once a battery is soldered, unplugging is no longer enough |
+| the firmware for good | `idf.py -p /dev/ttyACM0 erase-flash`: the board then runs nothing until the next flash |
+
+Check that nothing uses the port any more: `fuser -v /dev/ttyACM0` prints nothing.
+
+To undo the PC setup from [Flash and monitor](#flash-and-monitor): `sudo systemctl enable --now ModemManager` and
+`sudo gpasswd -d $USER dialout` (log out and back in). Delete the WAV files of your listening tests (`rm pin.wav`):
+they are recordings of people.
+
 ## Code style
 
 `clang-format` (config at the repository root) runs in pre-commit and CI. Keep pure logic (codec, buffer, protocol
