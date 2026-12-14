@@ -120,6 +120,22 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: recorder
+          POSTGRES_PASSWORD: recorder
+          POSTGRES_DB: recorder
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U recorder -d recorder"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://recorder:recorder@localhost:5432/recorder
     defaults:
       run:
         working-directory: server
