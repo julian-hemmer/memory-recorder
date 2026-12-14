@@ -4,9 +4,10 @@ The pin's firmware: ESP-IDF **v6.1.1**, C, NimBLE, for the XIAO ESP32-S3 Sense (
 It captures audio, encodes it, buffers it in PSRAM and serves it over the [BLE protocol](../docs/protocol/ble.md).
 
 Current state: it logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the service UUID,
-blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s) into a ring of
-the last minute of audio that you can [download over USB](#listening-test-usb-dump). Chunks, buffer and GATT service
-are the next issues (label `area:firmware`).
+blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s). The audio is
+cut into 10 s IMA ADPCM [chunks](../docs/protocol/ble.md#chunks), logged for now, and kept as PCM in a ring of the
+last minute that you can [download over USB](#listening-test-usb-dump). The chunk buffer and the GATT service are the
+next issues (label `area:firmware`).
 
 ## Build
 
@@ -83,11 +84,12 @@ nothing, check the antenna.
 | `components/ble/` | NimBLE peripheral: advertising, next the GATT service |
 | `components/led/` | user LED |
 | `components/capture/` | PDM microphone on I2S0, clean-up, level log, ring of recent audio in PSRAM |
+| `components/chunker/` | cuts the PCM into chunks of ADPCM blocks with their 32-byte header (pure C) |
 | `components/dsp/` | high-pass, saturating gain, level meter (pure C) |
 | `components/pcm_ring/` | ring of the most recent samples (pure C) |
 | `components/usb_console/` | line commands on the USB console: `gain`, `dump`, `frame`, `resume`, `help` |
 | `components/dumpfmt/` | text framing of the USB dump: base64 frames with CRC (pure C) |
-| `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C) |
+| `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C): chunk payloads and the USB dump |
 | `tools/serial_dump.py` | downloads the recent audio over USB into a WAV (`uv run`, PEP 723) |
 | `test_host/` | host unit tests for pure-C components and the dump round trip: `make -C test_host test` |
 | `version.txt` | firmware version (managed by release-please, shown in the boot log and in Status) |
@@ -108,6 +110,21 @@ I (…) capture: rms -41.3 dBFS  peak -17.8 dBFS  clipped 0  overflows 0 (+0)  g
   (`Memory recorder → Microphone → Gain at boot`, `CONFIG_MR_MIC_GAIN_DB`).
 - `overflows` must stay at 0 (lost DMA buffers: the capture task fell behind).
 - `all samples are zero` means the microphone answers on the other PDM slot: switch `MR_MIC_SLOT` to right.
+
+## Chunks
+
+Every 10.005 s (317 ADPCM blocks, `CONFIG_MR_CHUNK_BLOCKS`) a chunk is closed and logged:
+
+```
+I (…) capture: chunks: boot_id 5e1f09a2, 317 ADPCM blocks (160085 samples, 81152 bytes)
+I (…) capture: chunk 0: 160085 samples from 1532 ms, 81152 bytes, crc 1b3c5d7e
+I (…) capture: chunk 1: 160085 samples from 11537 ms, 81152 bytes, crc 8a9b0c1d
+```
+
+`seq` counts from 0 at each boot with no gaps, and consecutive chunks start 10005 ms apart. When the capture loses
+audio (an I2S overflow), the open chunk is closed early, so its timeline stays contiguous, and the next one is
+flagged `GAP_BEFORE` and dated again. `start_uptime_ms` comes from a sample clock, re-anchored on each overflow.
+The header layout is checked against the relay's parser by `relay/tests/test_firmware_chunker.py`.
 
 ## Listening test (USB dump)
 

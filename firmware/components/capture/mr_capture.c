@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "mr_chunker.h"
 #include "mr_dsp.h"
 #include "mr_pcm_ring.h"
 #include "sdkconfig.h"
@@ -31,6 +32,8 @@ static mr_pcm_ring_t s_ring;
 static bool s_frozen;
 static size_t s_frozen_window;
 static int64_t s_frozen_until_us;
+
+static mr_chunker_t s_chunker;
 
 static bool IRAM_ATTR on_overflow(i2s_chan_handle_t handle, i2s_event_data_t *event, void *ctx) {
     atomic_fetch_add(&s_overflows, 1);
@@ -92,6 +95,13 @@ static bool store(const int16_t *pcm, size_t n) {
     return expired;
 }
 
+// Chunks have nowhere to go until the PSRAM chunk buffer (#4): log them.
+static void on_chunk(const mr_chunk_header_t *h, const uint8_t *payload, void *ctx) {
+    ESP_LOGI(TAG, "chunk %" PRIu32 ": %" PRIu32 " samples from %" PRIu64 " ms, %" PRIu32 " bytes, crc %08" PRIx32 "%s",
+             h->seq, h->n_samples, h->start_uptime_ms, h->payload_len, h->crc32,
+             (h->flags & MR_CHUNK_FLAG_GAP_BEFORE) ? ", GAP_BEFORE" : "");
+}
+
 static void capture_task(void *arg) {
     static int16_t pcm[READ_SAMPLES];
     mr_hpf_t hpf;
@@ -101,6 +111,12 @@ static void capture_task(void *arg) {
     size_t clipped = 0;
     unsigned last_overflows = 0;
     int64_t next_log = esp_timer_get_time() + (int64_t)CONFIG_MR_STATS_PERIOD_S * 1000000;
+    // Sample clock for chunk timestamps: uptime of an anchor sample + samples counted since. It does not drift
+    // (the I2S clock and esp_timer share the crystal) and is re-anchored when an overflow loses audio.
+    bool anchored = false;
+    unsigned anchor_overflows = 0;
+    int64_t anchor_us = 0;
+    uint64_t since_anchor = 0;
 
     for (;;) {
         size_t bytes = 0;
@@ -110,9 +126,21 @@ static void capture_task(void *arg) {
             continue;
         }
         size_t n = bytes / sizeof(int16_t);
+        unsigned overflows_now = atomic_load(&s_overflows);
+        bool gap = anchored && overflows_now != anchor_overflows;
+        if (!anchored || gap) {
+            // these samples were read just now; they started n samples ago (more if DMA buffers were queued)
+            anchor_us = esp_timer_get_time() - (int64_t)n * 1000000 / MR_CAPTURE_RATE_HZ;
+            since_anchor = 0;
+            anchor_overflows = overflows_now;
+            anchored = true;
+        }
+        uint64_t first_ms = (uint64_t)(anchor_us + (int64_t)(since_anchor * 1000000 / MR_CAPTURE_RATE_HZ)) / 1000;
+        since_anchor += n;
         mr_hpf_process(&hpf, pcm, n);
         clipped += mr_gain_apply(pcm, n, atomic_load(&s_gain_q8));
         mr_level_add(&level, pcm, n);
+        mr_chunker_push(&s_chunker, pcm, n, first_ms, gap);
         if (store(pcm, n)) {
             esp_log_level_set("*", CONFIG_LOG_DEFAULT_LEVEL);  // the dump muted the logs
             ESP_LOGW(TAG, "dump hold expired, recording to the ring again");
@@ -138,14 +166,16 @@ static void capture_task(void *arg) {
     }
 }
 
-esp_err_t mr_capture_start(void) {
+esp_err_t mr_capture_start(uint32_t boot_id) {
     int16_t *ring = heap_caps_malloc(RING_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    uint8_t *payload = heap_caps_malloc((size_t)CONFIG_MR_CHUNK_BLOCKS * IMA_ADPCM_BLOCK_BYTES, MALLOC_CAP_SPIRAM);
     s_ring_lock = xSemaphoreCreateMutex();
-    if (!ring || !s_ring_lock) {
-        ESP_LOGE(TAG, "no memory for the %d s ring", CONFIG_MR_DUMP_RING_S);
+    if (!ring || !payload || !s_ring_lock) {
+        ESP_LOGE(TAG, "no memory for the %d s ring or the chunk payload", CONFIG_MR_DUMP_RING_S);
         return ESP_ERR_NO_MEM;
     }
     mr_pcm_ring_init(&s_ring, ring, RING_SAMPLES);
+    mr_chunker_init(&s_chunker, boot_id, MR_CAPTURE_RATE_HZ, payload, CONFIG_MR_CHUNK_BLOCKS, on_chunk, NULL);
     mr_capture_set_gain_db(CONFIG_MR_MIC_GAIN_DB);
 
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);  // only I2S0 converts PDM
@@ -173,5 +203,8 @@ esp_err_t mr_capture_start(void) {
     ESP_LOGI(TAG, "PDM mic CLK %d DATA %d, %d Hz, high-pass %d Hz, gain %d dB, ring %d s in PSRAM",
              CONFIG_MR_MIC_CLK_GPIO, CONFIG_MR_MIC_DATA_GPIO, MR_CAPTURE_RATE_HZ, CONFIG_MR_MIC_HPF_HZ,
              CONFIG_MR_MIC_GAIN_DB, CONFIG_MR_DUMP_RING_S);
+    ESP_LOGI(TAG, "chunks: boot_id %08" PRIx32 ", %d ADPCM blocks (%d samples, %d bytes)", boot_id,
+             CONFIG_MR_CHUNK_BLOCKS, CONFIG_MR_CHUNK_BLOCKS * IMA_ADPCM_BLOCK_SAMPLES,
+             CONFIG_MR_CHUNK_BLOCKS * IMA_ADPCM_BLOCK_BYTES);
     return ESP_OK;
 }

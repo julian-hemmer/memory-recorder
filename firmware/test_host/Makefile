@@ -7,15 +7,17 @@ C := ../components
 ADPCM := $(C)/adpcm
 DUMPFMT_SRC := $(C)/dumpfmt/mr_dumpfmt.c $(C)/crc32/mr_crc32.c
 DUMPFMT_INC := -I$(C)/dumpfmt/include -I$(C)/crc32/include
+CHUNKER_SRC := $(C)/chunker/mr_chunker.c $(ADPCM)/ima_adpcm.c $(C)/crc32/mr_crc32.c
+CHUNKER_INC := -I$(C)/chunker/include -I$(ADPCM)/include -I$(C)/crc32/include
 
-TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt
+TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker
 
 .PHONY: test clean
-test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin
+test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin $(BUILD)/chunk_stdin
 	@set -e; for t in $(TESTS); do $$t; done
 	$(PYTHON) test_dump_roundtrip.py $(BUILD)/dump_stdin
 
-$(BUILD)/test_adpcm: test_adpcm.c $(ADPCM)/ima_adpcm.c $(ADPCM)/include/ima_adpcm.h | $(BUILD)
+$(BUILD)/test_adpcm: test_adpcm.c adpcm_ref.h $(ADPCM)/ima_adpcm.c $(ADPCM)/include/ima_adpcm.h | $(BUILD)
 	$(CC) $(CFLAGS) -I$(ADPCM)/include $(ADPCM)/ima_adpcm.c test_adpcm.c -lm -o $@
 
 $(BUILD)/encode_stdin: encode_stdin.c $(ADPCM)/ima_adpcm.c | $(BUILD)
@@ -32,6 +34,12 @@ $(BUILD)/test_dumpfmt: test_dumpfmt.c test_util.h $(DUMPFMT_SRC) $(C)/dumpfmt/in
 
 $(BUILD)/dump_stdin: dump_stdin.c $(DUMPFMT_SRC) $(C)/dumpfmt/include/mr_dumpfmt.h | $(BUILD)
 	$(CC) $(CFLAGS) $(DUMPFMT_INC) $(DUMPFMT_SRC) dump_stdin.c -o $@
+
+$(BUILD)/test_chunker: test_chunker.c test_util.h adpcm_ref.h $(CHUNKER_SRC) $(C)/chunker/include/mr_chunker.h | $(BUILD)
+	$(CC) $(CFLAGS) $(CHUNKER_INC) $(CHUNKER_SRC) test_chunker.c -lm -o $@
+
+$(BUILD)/chunk_stdin: chunk_stdin.c $(CHUNKER_SRC) $(C)/chunker/include/mr_chunker.h | $(BUILD)
+	$(CC) $(CFLAGS) $(CHUNKER_INC) $(CHUNKER_SRC) chunk_stdin.c -o $@
 
 $(BUILD):
 	mkdir -p $@
