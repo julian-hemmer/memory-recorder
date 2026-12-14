@@ -1,0 +1,29 @@
+# secrets
+.env
+*.pem
+*.key
+# recordings, transcripts and dumps never go in git (see README, "Privacy")
+*.wav
+*.m4a
+*.mp3
+*.opus
+*.dump
+recordings/
+backups/
+# python
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+# firmware
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/test_host/build/
+# editors
+.vscode/
+.idea/

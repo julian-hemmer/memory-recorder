@@ -1,0 +1,51 @@
+# Every tunable of the server. Machine profiles in profiles/ override this file,
+# and RECORDER__SECTION__KEY=value environment variables override both (e.g. RECORDER__STT__MODEL=small).
+app:
+  timezone: Europe/Paris
+  language: fr
+
+ingest:
+  max_chunk_bytes: 4000000
+  spool_dir: /spool            # tmpfs, noswap: audio never touches a disk
+  spool_max_bytes: 400000000   # above this, /ingest answers 503 + Retry-After
+  sample_rate: 16000
+
+stt:
+  model: large-v3-turbo
+  device: cpu
+  compute_type: int8
+  cpu_threads: 8
+  beam_size: 1
+  language: fr
+  vad_filter: true
+  word_timestamps: true
+  max_no_speech_prob: 0.6
+  min_avg_logprob: -1.0
+  # French Whisper hallucinations on noise (seen in the proof of concept)
+  hallucination_blocklist:
+    - "Sous-titres réalisés par"
+    - "Merci d'avoir regardé"
+    - "Amara.org"
+
+diarization:
+  enabled: true
+  pipeline: pyannote/speaker-diarization-community-1
+  min_speakers: 1
+  max_speakers: 8
+
+speakers:
+  match_threshold: 0.70        # cosine similarity to attach a turn to a known voice
+  uncertain_below: 0.80        # shown as uncertain in the web UI
+  max_embeddings_per_voice: 20
+  name_min_evidence: 3         # cues ("Salut Marc") needed before a name is suggested
+
+llm:
+  base_url: http://ollama:11434
+  model: qwen3.5:9b
+  keep_alive: 30m
+
+embeddings:
+  model: bge-m3
+
+gpu:
+  handoff: false               # true when Whisper and the LLM cannot both stay in VRAM

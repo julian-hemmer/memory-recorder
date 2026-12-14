@@ -1,0 +1,41 @@
+// Memory recorder pin: bring-up skeleton.
+// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md) and blinks the LED.
+// Capture, buffer and the GATT service come next (see docs/ROADMAP.md).
+#include <inttypes.h>
+
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "esp_pm.h"
+#include "esp_psram.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mr_ble.h"
+#include "mr_led.h"
+
+static const char *TAG = "main";
+
+static void configure_power(void) {
+    // 80 MHz max: enough for capture + ADPCM + BLE (docs/power.md). Light sleep stays off for now.
+    esp_pm_config_t pm = {.max_freq_mhz = 80, .min_freq_mhz = 40, .light_sleep_enable = false};
+    esp_err_t err = esp_pm_configure(&pm);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "esp_pm_configure: %s", esp_err_to_name(err));
+    }
+}
+
+void app_main(void) {
+    const esp_app_desc_t *app = esp_app_get_description();
+    ESP_LOGI(TAG, "memory-recorder firmware %s (IDF %s)", app->version, app->idf_ver);
+    ESP_LOGI(TAG, "PSRAM: %u bytes", (unsigned)esp_psram_get_size());
+
+    configure_power();
+    mr_led_init();
+    ESP_ERROR_CHECK(mr_ble_start());
+
+    for (;;) {
+        mr_led_set(true);
+        vTaskDelay(pdMS_TO_TICKS(50));
+        mr_led_set(false);
+        vTaskDelay(pdMS_TO_TICKS(1950));
+    }
+}

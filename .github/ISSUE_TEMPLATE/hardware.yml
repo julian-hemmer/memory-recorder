@@ -1,0 +1,25 @@
+name: Hardware or power
+description: Board bring-up, wiring, enclosure, current measurements
+labels: ["type:hardware", "area:firmware"]
+body:
+  - type: input
+    id: board
+    attributes:
+      label: Board and setup
+      placeholder: "XIAO ESP32-S3 Sense, camera unplugged, USB-C / 500 mAh battery"
+    validations: { required: true }
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version or commit
+  - type: textarea
+    id: what
+    attributes:
+      label: What you observed or measured
+      description: Include the instrument (USB meter, PPK2, multimeter), average and peak current, duration.
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Serial log
+      render: text

@@ -1,0 +1,45 @@
+# Server stack for development: docker compose up --build  (copy .env.example to .env first)
+# The worker (Whisper, diarisation) and Ollama are added with milestones M1-M3 (docs/ROADMAP.md).
+services:
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
+      DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
+      RELAY_TOKENS: ${RELAY_TOKENS:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - spool:/spool
+    # no swap and no core dumps: audio must never reach a disk (docs/architecture.md)
+    mem_limit: 2g
+    memswap_limit: 2g
+    ulimits:
+      core: 0
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: recorder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: recorder
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recorder -d recorder"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  spool:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1g,noswap   # noswap needs Linux >= 6.4

@@ -1,0 +1,9 @@
+# Shared by relay/ and server/ (pre-commit runs ruff from the repository root).
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "PT"]
+
+[lint.isort]
+known-first-party = ["relay", "recorder"]

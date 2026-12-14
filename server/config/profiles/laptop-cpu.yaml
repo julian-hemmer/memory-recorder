@@ -1,0 +1,5 @@
+# Development laptop: CPU only (Intel Core Ultra 9 285H, 30 GB RAM).
+stt:
+  device: cpu
+  compute_type: int8
+  cpu_threads: 12

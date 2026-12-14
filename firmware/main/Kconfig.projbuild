@@ -1,0 +1,19 @@
+menu "Memory recorder"
+
+    config MR_LED_GPIO
+        int "User LED GPIO"
+        default 21
+        help
+            XIAO ESP32-S3 user LED. GPIO21 is also the microSD CS pin on the Sense board.
+
+    config MR_LED_ACTIVE_LOW
+        bool "User LED is active low"
+        default y
+
+    config MR_BLE_REQUIRE_ENCRYPTION
+        bool "Require an encrypted (bonded) link for the GATT service"
+        default y
+        help
+            See docs/protocol/ble.md, "Security". Turn off only for development.
+
+endmenu

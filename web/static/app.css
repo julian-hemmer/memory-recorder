@@ -1,0 +1,4 @@
+/* Project styles on top of Pico CSS (vendored, no CDN: the web UI works offline). */
+footer {
+  color: var(--pico-muted-color);
+}

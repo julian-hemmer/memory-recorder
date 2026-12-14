@@ -1,0 +1,9 @@
+# Who reviews what. Add team members next to their area as they join (GitHub handles or @org/team).
+*                     @julian-hemmer
+/firmware/            @julian-hemmer
+/relay/               @julian-hemmer
+/server/              @julian-hemmer
+/web/                 @julian-hemmer
+# protocol changes affect every area: ask the owners of each side
+/docs/protocol/       @julian-hemmer
+/.github/             @julian-hemmer

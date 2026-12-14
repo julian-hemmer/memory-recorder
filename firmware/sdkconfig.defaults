@@ -1,0 +1,27 @@
+# XIAO ESP32-S3 Sense. Apply with: idf.py set-target esp32s3 (sdkconfig itself is gitignored)
+CONFIG_IDF_TARGET="esp32s3"
+
+# 8 MB QIO flash, one large app partition
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# 8 MB octal PSRAM (chunk buffer)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# console over the native USB port
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_FREERTOS_HZ=1000
+
+# BLE only (NimBLE, peripheral). Wi-Fi is never initialised.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
+
+# power management (dynamic frequency scaling), configured in main.c
+CONFIG_PM_ENABLE=y

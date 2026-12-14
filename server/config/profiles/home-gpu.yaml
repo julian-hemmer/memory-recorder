@@ -1,0 +1,7 @@
+# Home PC: NVIDIA Quadro RTX 4000 (8 GB VRAM). Whisper large-v3-turbo (~2 GB) and a 9B LLM (~7 GB) do not fit
+# together, so they take turns on the GPU.
+stt:
+  device: cuda
+  compute_type: int8_float16
+gpu:
+  handoff: true

@@ -1,0 +1,81 @@
+name: Release
+
+# release-please keeps one release PR per component (firmware, relay, server) up to date from the Conventional
+# Commits on main. Merging it tags the component and publishes its artifacts below.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.rp.outputs['firmware--release_created'] }}
+      firmware_tag: ${{ steps.rp.outputs['firmware--tag_name'] }}
+      server: ${{ steps.rp.outputs['server--release_created'] }}
+      server_version: ${{ steps.rp.outputs['server--version'] }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: rp
+        with:
+          # A token other than GITHUB_TOKEN lets CI run on release PRs (see docs/adr/0001).
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  firmware:
+    needs: release-please
+    if: needs.release-please.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v7
+      - name: build
+        shell: bash
+        working-directory: firmware
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+          cd build && python -m esptool --chip esp32s3 merge-bin -o memory-recorder-merged.bin @flash_args
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.release-please.outputs.firmware_tag }}
+          files: |
+            firmware/build/memory-recorder.bin
+            firmware/build/memory-recorder-merged.bin
+            firmware/build/memory-recorder.elf
+
+  server-image:
+    needs: release-please
+    if: needs.release-please.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}-server
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.release-please.outputs.server_version }}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

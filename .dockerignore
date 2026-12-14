@@ -1,0 +1,8 @@
+# the server image is built from the repository root (docker build -f server/Dockerfile .)
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+firmware/build
+.git
+.env

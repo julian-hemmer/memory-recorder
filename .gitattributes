@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.bin binary
+web/static/*.min.* linguist-vendored -diff
+**/uv.lock linguist-generated
