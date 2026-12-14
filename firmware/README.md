@@ -5,9 +5,10 @@ It captures audio, encodes it, buffers it in PSRAM and serves it over the [BLE p
 
 Current state: it logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the service UUID,
 blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s). The audio is
-cut into 10 s IMA ADPCM [chunks](../docs/protocol/ble.md#chunks), logged for now, and kept as PCM in a ring of the
-last minute that you can [download over USB](#listening-test-usb-dump). The chunk buffer and the GATT service are the
-next issues (label `area:firmware`).
+cut into 10 s IMA ADPCM [chunks](../docs/protocol/ble.md#chunks) that wait in a PSRAM buffer for the relay's ACK
+(about 12 minutes), and kept as PCM in a ring of the last minute that you can
+[download over USB](#listening-test-usb-dump). The GATT service that serves the chunks is the next issue
+(label `area:firmware`).
 
 ## Build
 
@@ -84,10 +85,11 @@ nothing, check the antenna.
 | `components/ble/` | NimBLE peripheral: advertising, next the GATT service |
 | `components/led/` | user LED |
 | `components/capture/` | PDM microphone on I2S0, clean-up, level log, ring of recent audio in PSRAM |
+| `components/chunkbuf/` | buffer of chunks waiting for an ACK: pure-C logic (`mr_chunkbuf`) and its thread-safe instance in PSRAM (`mr_chunkstore`) |
 | `components/chunker/` | cuts the PCM into chunks of ADPCM blocks with their 32-byte header (pure C) |
 | `components/dsp/` | high-pass, saturating gain, level meter (pure C) |
 | `components/pcm_ring/` | ring of the most recent samples (pure C) |
-| `components/usb_console/` | line commands on the USB console: `gain`, `dump`, `frame`, `resume`, `help` |
+| `components/usb_console/` | line commands on the USB console: `gain`, `chunks`, `ack`, `dump`, `frame`, `resume`, `help` |
 | `components/dumpfmt/` | text framing of the USB dump: base64 frames with CRC (pure C) |
 | `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C): chunk payloads and the USB dump |
 | `tools/serial_dump.py` | downloads the recent audio over USB into a WAV (`uv run`, PEP 723) |
@@ -116,15 +118,28 @@ I (…) capture: rms -41.3 dBFS  peak -17.8 dBFS  clipped 0  overflows 0 (+0)  g
 Every 10.005 s (317 ADPCM blocks, `CONFIG_MR_CHUNK_BLOCKS`) a chunk is closed and logged:
 
 ```
+I (…) chunkbuf: 74 chunks of 81184 bytes in PSRAM, about 12.3 min of audio (reserve 256 KB)
 I (…) capture: chunks: boot_id 5e1f09a2, 317 ADPCM blocks (160085 samples, 81152 bytes)
-I (…) capture: chunk 0: 160085 samples from 1532 ms, 81152 bytes, crc 1b3c5d7e
-I (…) capture: chunk 1: 160085 samples from 11537 ms, 81152 bytes, crc 8a9b0c1d
+I (…) capture: chunk 0: 160085 samples from 1532 ms, 81152 bytes, crc 1b3c5d7e; buffer 1/74, dropped 0
+I (…) capture: chunk 1: 160085 samples from 11537 ms, 81152 bytes, crc 8a9b0c1d; buffer 2/74, dropped 0
 ```
 
 `seq` counts from 0 at each boot with no gaps, and consecutive chunks start 10005 ms apart. When the capture loses
 audio (an I2S overflow), the open chunk is closed early, so its timeline stays contiguous, and the next one is
 flagged `GAP_BEFORE` and dated again. `start_uptime_ms` comes from a sample clock, re-anchored on each overflow.
 The header layout is checked against the relay's parser by `relay/tests/test_firmware_chunker.py`.
+
+Finished chunks wait in the **chunk buffer** until the relay ACKs them. Its size comes from the PSRAM left at boot
+(`CONFIG_MR_CHUNK_PSRAM_RESERVE_KB` stays free): about 12 minutes with the 60 s USB dump ring, about 15 with the ring
+off (`CONFIG_MR_DUMP_RING_S=0`). When it is full the oldest chunk is overwritten and `dropped` goes up; its seq is
+never reused, so the relay sees it missing. Until BLE is there, nothing ACKs: after about 12 minutes every new chunk
+drops the oldest. To look at the buffer and play the relay by hand in the monitor:
+
+```
+chunks          → buffer 74/74 chunks: seq 3..76, dropped 3
+ack 3           → ack 3: OK
+ack all         → acked 73 chunks
+```
 
 ## Listening test (USB dump)
 
