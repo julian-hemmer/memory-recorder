@@ -88,6 +88,9 @@ def test_full_pipeline(client, env):
     client.post(f"/segments/{seg_ids[1]}/feedback", data={"true_type": "personal"})
     client.post(f"/segments/{seg_ids[1]}/feedback", data={"true_type": "unclear"})  # latest label wins
     assert client.get(f"/segments/{seg_ids[0]}/transcript").status_code == 200
+    todo = client.get("/?day=2026-12-08&todo=1").text
+    assert f'id="seg-{seg_ids[0]}"' not in todo and f'id="seg-{seg_ids[1]}"' not in todo
+    assert f"2 / {len(seg_ids)} segments étiquetés" in todo and "labeling.js" in todo
     stats = client.get("/stats")
     assert stats.status_code == 200 and "Matrice de confusion" in stats.text
 

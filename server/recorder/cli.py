@@ -161,7 +161,8 @@ def cmd_hash_password(args: argparse.Namespace) -> None:
     pw = getpass.getpass("web password: ")
     if pw != getpass.getpass("again: "):
         sys.exit("passwords differ")
-    print(hash_password(pw))
+    # Single quotes: Docker Compose would otherwise read the "$" of the argon2 hash as variables.
+    print(f"WEB_PASSWORD_HASH='{hash_password(pw)}'")
 
 
 def main(argv: list[str] | None = None) -> None:

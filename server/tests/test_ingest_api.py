@@ -60,6 +60,21 @@ def test_accept_dedupe_and_recording(client, env):
         assert rec.started_at == datetime.fromtimestamp(1_765_000_000, UTC)
 
 
+def test_spool_backpressure(client, env, monkeypatch):
+    monkeypatch.setenv("RECORDER__INGEST__SPOOL_MAX_BYTES", str(len(PCM_1S) * 2))
+    from recorder.config import get_settings
+
+    get_settings.cache_clear()
+    assert client.post("/ingest", content=PCM_1S, headers=headers(0)).status_code == 200
+    assert client.post("/ingest", content=PCM_1S, headers=headers(1)).status_code == 200
+    busy = client.post("/ingest", content=PCM_1S, headers=headers(2))
+    assert busy.status_code == 503 and busy.headers["Retry-After"] == "30"
+    assert len(spool_files(env)) == 4
+    monkeypatch.setenv("RECORDER__INGEST__SPOOL_MAX_BYTES", str(len(PCM_1S) * 3))
+    get_settings.cache_clear()
+    assert client.post("/ingest", content=PCM_1S, headers=headers(2)).json()["dup"] is False  # retry accepted
+
+
 def test_mute_poll_and_sleep(client, env):
     from recorder.db import session_scope
     from recorder.models import Device

@@ -60,7 +60,11 @@ def build_user_message(text_: str, start_local: datetime, tz: str) -> str:
 
 
 def parse_when(value: str, tz: str) -> tuple[datetime | None, bool]:
-    """ISO date or datetime -> (aware datetime, has_time). Naive values are in the app timezone."""
+    """ISO date or datetime -> (aware datetime, has_time), in the app timezone.
+
+    People say wall-clock times ("vingt heures"), so the time the model wrote is kept as local time and any
+    offset it added ("Z", "+02:00") is dropped: models often get the offset wrong (summer time in December).
+    """
     value = (value or "").strip()
     if not value:
         return None, False
@@ -71,9 +75,7 @@ def parse_when(value: str, tz: str) -> tuple[datetime | None, bool]:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None, False
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=zone)
-    return parsed, True
+    return parsed.replace(tzinfo=zone), True
 
 
 def parse_summary(raw: dict, tz: str, latency_ms: int) -> Summary:

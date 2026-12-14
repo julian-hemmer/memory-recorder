@@ -11,6 +11,8 @@ ingest:
   upload_interval_s: 60        # sent back to the device in every /ingest response
   max_chunk_bytes: 4000000     # 60 s of raw 16 kHz 16-bit audio is 1.92 MB
   spool_dir: /spool            # tmpfs only: raw audio never reaches a disk
+  spool_max_bytes: 400000000   # above this, /ingest answers 503 + Retry-After until the worker catches up
+                               # (≈ 3.5 h of raw audio; the spool counts against the api's 1 GB RAM limit)
   sample_rate: 16000
 
 window:                        # chunks are batched into windows before transcription (and diarization in 1b)

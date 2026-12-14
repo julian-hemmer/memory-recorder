@@ -38,12 +38,17 @@ def test_parse_summary_events():
         {"what": "réunion", "when_text": "15 h", "when_iso": "2026-12-08T15:00"},
         {"what": "dentiste", "when_text": "jeudi", "when_iso": "2026-12-10"},
         {"what": "plus tard", "when_text": "un jour", "when_iso": ""},
-        {"what": "", "when_text": "", "when_iso": ""}]}
+        {"what": "", "when_text": "", "when_iso": ""},
+        {"what": "restaurant", "when_text": "samedi vingt heures", "when_iso": "2026-12-19T20:00:00+02:00"},
+        {"what": "ciné", "when_text": "21 h", "when_iso": "2026-12-19T21:00Z"}]}
     s = summarize.parse_summary(raw, "Europe/Paris", 10)
     assert s.importance == 5 and s.summary == "ok" and s.facts == ["a"]
-    assert [e.what for e in s.events] == ["réunion", "dentiste", "plus tard"]
+    assert [e.what for e in s.events] == ["réunion", "dentiste", "plus tard", "restaurant", "ciné"]
     assert s.events[0].when_at == datetime(2026, 12, 8, 15, 0, tzinfo=PARIS) and s.events[0].has_time
     assert s.events[1].has_time is False and s.events[2].when_at is None
+    # the offset the model adds is ignored: the said time is local time
+    assert s.events[3].when_at == datetime(2026, 12, 19, 20, 0, tzinfo=PARIS)
+    assert s.events[4].when_at == datetime(2026, 12, 19, 21, 0, tzinfo=PARIS)
 
 
 def test_search_helpers():

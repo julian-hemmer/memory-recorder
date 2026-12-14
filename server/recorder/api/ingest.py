@@ -190,6 +190,11 @@ def _handle(settings: Settings, f: dict) -> IngestResponse:
             response.dup = True
             return response
 
+        if spool.total_bytes() + len(f["body"]) > settings.ingest.spool_max_bytes:
+            # the worker is behind (e.g. a whole day sent at once): ask the sender to retry later
+            _seen.forget(key)
+            raise HTTPException(503, "spool busy: retry later", headers={"Retry-After": "30"})
+
         duration_ms = round(f["n_samples"] * 1000 / f["sample_rate"])
         start_ms = f["start_ms"] or (now_ms - duration_ms)
         start_at = datetime.fromtimestamp(start_ms / 1000, UTC)

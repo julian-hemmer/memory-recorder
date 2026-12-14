@@ -46,3 +46,9 @@ pre.prompt { white-space: pre-wrap; font-size: .75rem; max-width: 40rem; }
 .htmx-indicator { display: none; } .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: block; }
 .small-input { width: 8rem; display: inline-block; margin: 0 .3rem 0 0; padding: .2rem; }
 td.ok, td.ko { font-weight: 600; }
+.filters { display: flex; align-items: center; gap: 1rem; }
+.filters label { margin: 0; white-space: nowrap; }
+.progress-line { display: flex; align-items: center; gap: 1rem; margin: .5rem 0; }
+.progress-line progress { margin: 0; flex: 1; max-width: 24rem; }
+.keys { font-size: .8rem; } .keys kbd { padding: .05rem .35rem; font-size: .75rem; }
+.seg.current { outline: 2px solid var(--pico-primary); outline-offset: 2px; }

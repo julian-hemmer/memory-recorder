@@ -55,5 +55,7 @@ into windows; gaps between chunks are fine (the server keeps each chunk's own st
 - `dup`: this (device, boot, seq) was already received; the retry is acknowledged and ignored.
 
 Errors: `400` bad headers/body, `401` bad token, `413` body too large, `507` spool full.
+`503` + `Retry-After: <s>`: the server is behind (too much audio waiting for transcription). Nothing was stored:
+keep the chunk and resend the same (boot, seq) after that delay.
 An empty body without `X-Final` is a poll: it only returns the state above. An empty body with `X-Final: 1`
 flushes the current window.

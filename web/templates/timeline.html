@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="day-nav">
-  <a href="/?day={{ prev_day }}&type={{ type }}">←</a>
+  <a href="/?day={{ prev_day }}&type={{ type }}&todo={{ todo }}">←</a>
   <h2>{{ day_label }}</h2>
-  <a href="/?day={{ next_day }}&type={{ type }}">→</a>
+  <a href="/?day={{ next_day }}&type={{ type }}&todo={{ todo }}">→</a>
   <span class="spacer"></span>
-  <form method="get" class="inline">
+  <form method="get" class="inline filters">
     <input type="hidden" name="day" value="{{ day }}">
+    <label><input type="checkbox" name="todo" value="1" {% if todo %}checked{% endif %} onchange="this.form.submit()"> à étiqueter</label>
     <select name="type" onchange="this.form.submit()">
       <option value="all" {% if type == 'all' %}selected{% endif %}>tout</option>
       <option value="work" {% if type == 'work' %}selected{% endif %}>travail</option>
@@ -14,6 +15,12 @@
     </select>
   </form>
 </div>
+{% if progress[1] %}
+<p class="progress-line"><progress value="{{ progress[0] }}" max="{{ progress[1] }}"></progress>
+  <span>{{ progress[0] }} / {{ progress[1] }} segments étiquetés</span></p>
+{% endif %}
+<p class="muted keys">Raccourcis : <kbd>j</kbd>/<kbd>k</kbd> segment suivant / précédent · <kbd>v</kbd> bien classé ·
+  <kbd>t</kbd> travail · <kbd>p</kbd> personnel · <kbd>x</kbd> pas clair · <kbd>o</kbd> transcription</p>
 <p class="muted">
   Run actif : {% if run %}<a href="/stats?run={{ run.id }}">#{{ run.id }} {{ run.name }}</a>{% else %}aucun{% endif %}
   {% if pending %} · {{ pending }} fenêtre(s) en cours de transcription{% endif %}
@@ -26,7 +33,7 @@
     {% for s in segments %}
       {% with label = labels.get(s.id) %}{% include "_segment.html" %}{% endwith %}
     {% else %}
-      <p class="muted">Rien d'enregistré ce jour-là.</p>
+      <p class="muted">{% if todo and progress[1] %}Tout est étiqueté pour ce jour-là. 🎉{% else %}Rien d'enregistré ce jour-là.{% endif %}</p>
     {% endfor %}
   </section>
   <aside>
@@ -40,3 +47,4 @@
   </aside>
 </div>
 {% endblock %}
+{% block scripts %}<script src="/static/labeling.js" defer></script>{% endblock %}

@@ -29,6 +29,7 @@ class IngestCfg(_Cfg):
     upload_interval_s: int = 60
     max_chunk_bytes: int = 4_000_000
     spool_dir: str = "/spool"
+    spool_max_bytes: int = 400_000_000
     sample_rate: int = 16000
 
 

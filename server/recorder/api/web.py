@@ -98,7 +98,8 @@ def logout(request: Request) -> Response:
 
 # --- timeline ----------------------------------------------------------------------------------------------------
 @router.get("/", response_class=HTMLResponse, dependencies=[Auth])
-def timeline(request: Request, day: str | None = None, type: str = "all", db: Session = Depends(get_session)):
+def timeline(request: Request, day: str | None = None, type: str = "all", todo: int = 0,
+             db: Session = Depends(get_session)):
     zone = tz()
     today = datetime.now(zone).date()
     try:
@@ -112,6 +113,9 @@ def timeline(request: Request, day: str | None = None, type: str = "all", db: Se
         q = q.where(Segment.type == type)
     segments = db.execute(q.options(selectinload(Segment.events))).scalars().all()
     labels = latest_labels(db, [s.id for s in segments])
+    progress = (sum(1 for s in segments if s.id in labels), len(segments))
+    if todo:
+        segments = [s for s in segments if s.id not in labels]
     events = db.execute(
         select(Event).where(Event.when_at >= start, Event.when_at < end).order_by(Event.when_at)
     ).scalars().all()
@@ -122,7 +126,7 @@ def timeline(request: Request, day: str | None = None, type: str = "all", db: Se
     pending = db.execute(select(func.count()).select_from(Window).where(Window.status == "processing")).scalar_one()
     return render(request, "timeline.html", segments=segments, labels=labels, events=events, day=the_day,
                   day_label=fr_day(start), prev_day=the_day - timedelta(days=1), next_day=the_day + timedelta(days=1),
-                  type=type, recent_days=recent_days, run=run, pending=pending)
+                  type=type, todo=todo, progress=progress, recent_days=recent_days, run=run, pending=pending)
 
 
 def _card(request: Request, db: Session, segment_id: int) -> HTMLResponse:

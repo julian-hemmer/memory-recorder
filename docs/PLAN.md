@@ -1,6 +1,6 @@
 # Plan — phases 1 (backend), 1b (speakers) and 2 (firmware capture)
 
-## Status (2026-12-08)
+## Status (2026-12-10)
 
 | Milestone | State |
 |---|---|
@@ -11,13 +11,17 @@
 | M4 web app (timeline, 👍/👎, recordings, settings, deletions) | done, tested with TestClient |
 | M5 stats, runs, compare, `reclassify`, label carry-over | done, tested |
 | M6 `/ask`, `/search` | done, tested with fakes; real-model run pending (home PC) |
-| M7 evaluation on real recordings | to do (needs your phone recordings) |
-| home-gpu profile (CUDA worker, GPU Ollama, VRAM handoff) | written, **not yet run** — see `TEST_HOME_PC.md` |
+| M7 evaluation on real recordings | started 2026-12-10: full-day phone recordings (classes, bar); timeline has a "to label" filter, progress bar and keyboard shortcuts |
+| home-gpu profile (CUDA worker, GPU Ollama, VRAM handoff) | run by the user, results "rather good"; numbers not reported yet — see `TEST_HOME_PC.md` |
 | Phase 2 | IMA ADPCM encoder in C, bit-exact with the server (tested); rest waits for the board |
 
 Laptop run on 3 synthetic French dialogues (Piper TTS): 7/7 segments got the expected label; the event
 "réunion avec Marc cet après-midi à 15 h" was resolved to 2026-12-08 15:00. Issues seen: Whisper heard
-"quinze janvier" as "14 janvier"; "samedi soir, vingt heures" was stored as 19:00 (to investigate).
+"quinze janvier" as "14 janvier"; "samedi soir, vingt heures" was stored as 19:00 — fixed on 2026-12-10 by keeping the time the model writes as
+local time and dropping any offset it adds (suspected wrong "+02:00"; not confirmed on the stored row).
+Also fixed: `make password` now prints the hash in single quotes (Compose read its `$` as variables, so web login
+failed), and `/ingest` answers 503 + Retry-After above `ingest.spool_max_bytes` so a full day sent at once cannot
+fill the api's RAM; `send_wav.py` waits and retries.
 
 ## Original plan: Memory recorder POC — plan for phase 1 (backend, no hardware) and phase 2 (firmware capture)
 

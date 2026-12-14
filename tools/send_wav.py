@@ -150,15 +150,22 @@ def main() -> None:
                 headers["X-Replace"] = "1"
             if seq == n_chunks - 1:
                 headers["X-Final"] = "1"
-            for attempt in range(4):
+            attempt = 0
+            while True:
                 try:
                     resp = client.post("/ingest", content=body, headers=headers)
-                    break
                 except httpx.TransportError as exc:
-                    if attempt == 3:
+                    attempt += 1
+                    if attempt == 4:
                         raise
                     print(f"  chunk {seq}: {exc}, retrying")
-                    time.sleep(2 * (attempt + 1))
+                    time.sleep(2 * attempt)
+                    continue
+                if resp.status_code != 503:
+                    break
+                wait = int(resp.headers.get("Retry-After", "30"))
+                print(f"  chunk {seq}: server busy transcribing, waiting {wait}s")
+                time.sleep(wait)
             if resp.status_code != 200:
                 sys.exit(f"  chunk {seq}: HTTP {resp.status_code} {resp.text}")
             data = resp.json()
