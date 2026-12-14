@@ -40,6 +40,9 @@ jobs:
               - 'firmware/components/adpcm/**'
               - 'firmware/components/crc32/**'
               - 'firmware/test_host/chunk_stdin.c'
+              - 'firmware/components/ble_proto/**'
+              - 'firmware/components/chunkbuf/**'
+              - 'firmware/test_host/pin_sim.c'
               - 'ruff.toml'
               - '.github/workflows/ci.yml'
             server:

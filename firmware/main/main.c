@@ -37,6 +37,8 @@ void app_main(void) {
     ESP_ERROR_CHECK(mr_ble_start());
     // after BLE start: with the radio on, esp_random() is a true random number
     uint32_t boot_id = esp_random();
+    mr_ble_set_boot_id(boot_id);
+    mr_capture_set_chunk_listener(mr_ble_chunk_stored);
     ESP_ERROR_CHECK(mr_capture_start(boot_id));
     ESP_ERROR_CHECK(mr_console_start());
 

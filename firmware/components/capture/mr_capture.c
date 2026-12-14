@@ -35,6 +35,16 @@ static size_t s_frozen_window;
 static int64_t s_frozen_until_us;
 
 static mr_chunker_t s_chunker;
+static atomic_bool s_muted;
+static mr_capture_chunk_listener_t s_listener;
+
+void mr_capture_set_muted(bool muted) {
+    atomic_store(&s_muted, muted);
+}
+
+void mr_capture_set_chunk_listener(mr_capture_chunk_listener_t listener) {
+    s_listener = listener;
+}
 
 static bool IRAM_ATTR on_overflow(i2s_chan_handle_t handle, i2s_event_data_t *event, void *ctx) {
     atomic_fetch_add(&s_overflows, 1);
@@ -97,7 +107,11 @@ static bool store(const int16_t *pcm, size_t n) {
 }
 
 static void on_chunk(const mr_chunk_header_t *h, const uint8_t *payload, void *ctx) {
-    mr_chunkbuf_put_result_t r = mr_chunkstore_put(h, payload, NULL);
+    bool was_empty = false;
+    mr_chunkbuf_put_result_t r = mr_chunkstore_put(h, payload, &was_empty);
+    if (s_listener && r != MR_CHUNKBUF_TOO_BIG) {
+        s_listener(was_empty);
+    }
     mr_chunkbuf_status_t st;
     mr_chunkstore_status(&st);
     ESP_LOGI(TAG,
@@ -128,6 +142,20 @@ static void capture_task(void *arg) {
     uint64_t since_anchor = 0;
 
     for (;;) {
+        if (atomic_load(&s_muted)) {
+            mr_chunker_flush(&s_chunker);  // the chunk in progress is closed
+            i2s_channel_disable(s_rx);     // microphone clock off
+            ESP_LOGI(TAG, "muted");
+            while (atomic_load(&s_muted)) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+            ESP_ERROR_CHECK(i2s_channel_enable(s_rx));
+            ESP_LOGI(TAG, "recording again");
+            anchored = false;  // new timeline; muting is not a gap, so no GAP_BEFORE
+            anchor_overflows = atomic_load(&s_overflows);
+            mr_level_reset(&level);
+            next_log = esp_timer_get_time() + (int64_t)CONFIG_MR_STATS_PERIOD_S * 1000000;
+        }
         size_t bytes = 0;
         esp_err_t err = i2s_channel_read(s_rx, pcm, sizeof pcm, &bytes, pdMS_TO_TICKS(200));
         if (err != ESP_OK) {

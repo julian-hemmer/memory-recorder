@@ -12,9 +12,10 @@ menu "Memory recorder"
 
     config MR_BLE_REQUIRE_ENCRYPTION
         bool "Require an encrypted (bonded) link for the GATT service"
-        default y
+        default n
         help
-            See docs/protocol/ble.md, "Security". Turn off only for development.
+            See docs/protocol/ble.md, "Security". Off until bonding and the pairing window exist (#7), which
+            turns it on by default.
 
     menu "Microphone"
 
