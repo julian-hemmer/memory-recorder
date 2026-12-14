@@ -7,7 +7,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY server/src ./src
 RUN uv sync --locked --no-dev --no-editable
 
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 RUN useradd --create-home --uid 1000 recorder
 COPY --from=build /app/.venv /app/.venv
 COPY server/config /app/server/config
