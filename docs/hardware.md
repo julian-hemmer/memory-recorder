@@ -10,12 +10,14 @@
 | User LED | GPIO21, active low (to confirm at bring-up) |
 | microSD slot | on the Sense board, SPI: SCK GPIO7, MISO GPIO8, MOSI GPIO9, **CS GPIO21 = the user LED pin**: using the SD card means giving up the LED (to confirm) |
 | Camera | OV2640/OV3660 on the Sense board: **ribbon unplugged** (not used, saves power). The Sense board itself stays on: the microphone is on it |
-| USB | USB-C, native USB-Serial-JTAG (console and flashing, no driver needed) |
+| Antenna | **External only**: the U.FL antenna shipped with the board must be clipped on, otherwise BLE reaches a few centimetres |
+| USB | USB-C, native USB-Serial-JTAG (console and flashing, no driver needed). Shows up as `/dev/ttyACM0` (`dialout` group); see [firmware/README.md](../firmware/README.md#flash-and-monitor) |
 | Battery | BAT+/BAT− pads under the board, charged over USB-C. **No battery voltage divider on the board** |
 
 ## Current setup (December 2026)
 
 - Powered by USB-C only, the battery is not soldered yet.
+- Bring-up checked on 2026-12-14 (#1): boot log, 8 MB PSRAM, BLE advertising seen by `relay scan` at −29 dBm.
 - Camera ribbon unplugged, Sense board attached.
 
 ## To do once the battery is soldered
