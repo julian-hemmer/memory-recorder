@@ -8,6 +8,7 @@ ingest:
   max_chunk_bytes: 4000000
   spool_dir: /spool            # tmpfs, noswap: audio never touches a disk
   spool_max_bytes: 400000000   # above this, /ingest answers 503 + Retry-After
+  retry_after_s: 30
   sample_rate: 16000
 
 stt:

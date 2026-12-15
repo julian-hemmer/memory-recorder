@@ -37,7 +37,9 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `src/recorder/config.py` | configuration loader (base → profile → environment) |
 | `src/recorder/db/` | SQLAlchemy models (`models/`), engine and session helpers |
 | `migrations/`, `alembic.ini` | Alembic environment and versions |
-| `src/recorder/api/` | FastAPI app: web UI, `/healthz`, next `/ingest` |
+| `src/recorder/api/` | FastAPI app: web UI, `/healthz`, `/ingest` |
+| `src/recorder/ingest.py` | stores a chunk: device state, deduplication, spool |
 | `src/recorder/audio/codecs.py` | in-memory decoders (`pcm_s16le`, `ima_adpcm_256`) |
+| `src/recorder/audio/spool.py` | RAM-only spool, one file per chunk |
 | `tests/` | unit tests; `test_firmware_adpcm.py` checks the C encoder against the Python decoder bit for bit |
 | `tests/db/` | migration, constraint, deletion, search and queue tests against a real PostgreSQL |

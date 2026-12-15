@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..base import TIMESTAMPTZ, Base, CreatedAtMixin, identity_pk
 
 if TYPE_CHECKING:
-    from .pipeline import Segment, Window
+    from .pipeline import Chunk, Segment, Window
 
 
 class Device(CreatedAtMixin, Base):
@@ -51,6 +51,9 @@ class Recording(CreatedAtMixin, Base):
     timezone: Mapped[str] = mapped_column(Text)
 
     device: Mapped[Device] = relationship(back_populates="recordings")
+    chunks: Mapped[list[Chunk]] = relationship(
+        back_populates="recording", cascade="all, delete-orphan", passive_deletes=True
+    )
     windows: Mapped[list[Window]] = relationship(
         back_populates="recording", cascade="all, delete-orphan", passive_deletes=True
     )

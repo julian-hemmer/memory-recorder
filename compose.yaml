@@ -42,4 +42,4 @@ volumes:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: size=1g,noswap   # noswap needs Linux >= 6.4
+      o: size=1g,noswap,uid=1000,gid=1000,mode=0700   # owned by the image's user; noswap needs Linux >= 6.4
