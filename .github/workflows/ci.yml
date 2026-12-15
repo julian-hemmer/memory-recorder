@@ -125,6 +125,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: relay/uv.lock
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg  # for `relay send`
       - run: uv sync --locked
       - run: uv run mypy
       - run: uv run pytest

@@ -6,10 +6,17 @@ import argparse
 import asyncio
 import logging
 import os
+import re
+import secrets
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__
+from .protocol import Codec
+
+CODECS = {codec.ingest_name: codec for codec in Codec}
 
 
 def _scan(args: argparse.Namespace) -> int:
@@ -62,6 +69,87 @@ def _dump(args: argparse.Namespace) -> int:
     return 0
 
 
+def _send(args: argparse.Namespace) -> int:
+    import httpx
+
+    from .forward import Forwarder, Unauthorized
+    from .protocol import Chunk
+    from .send import SendError, duration_ms, send_file
+
+    token = os.environ.get("RELAY_TOKEN")
+    if not token:
+        print("error: set RELAY_TOKEN to this relay's token (RELAY_TOKENS in the server's .env)", file=sys.stderr)
+        return 1
+    if args.boot_id is not None and args.start is None:
+        print("error: --boot-id continues an earlier run: give its --start too", file=sys.stderr)
+        return 1
+    if not args.file.is_file():
+        print(f"error: {args.file} is not a file", file=sys.stderr)
+        return 1
+    boot_id: int = secrets.randbits(32) if args.boot_id is None else args.boot_id
+
+    def show(chunk: Chunk, start_ms: int) -> None:
+        header = chunk.header
+        when = datetime.fromtimestamp(start_ms / 1000)
+        print(f"seq {header.seq}  {when:%Y-%m-%d %H:%M:%S}  {header.n_samples / header.sample_rate:.1f} s")
+
+    async def main() -> int:
+        start_ms = args.start
+        if start_ms is None:
+            start_ms = time.time_ns() // 1_000_000 - await duration_ms(args.file)
+        start = datetime.fromtimestamp(start_ms / 1000).astimezone().isoformat(timespec="milliseconds")
+        print(
+            f"sending as {args.device}; to continue this run: --start {start} --boot-id {boot_id:08x}", file=sys.stderr
+        )
+        async with httpx.AsyncClient(timeout=30) as client:
+            return await send_file(
+                Forwarder(client, args.server, relay_id=args.relay_id, token=token),
+                args.file,
+                device_id=args.device,
+                boot_id=boot_id,
+                start_epoch_ms=start_ms,
+                codec=CODECS[args.codec],
+                on_sent=show,
+            )
+
+    try:
+        sent = asyncio.run(main())
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+    except (SendError, Unauthorized) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"{sent} chunk(s) sent", file=sys.stderr)
+    return 0
+
+
+def _epoch_ms(text: str) -> int:
+    try:
+        return round(datetime.fromisoformat(text).timestamp() * 1000)  # local time when there is no UTC offset
+    except (ValueError, OverflowError) as exc:
+        raise argparse.ArgumentTypeError(f"not an ISO 8601 date and time: {text!r}") from exc
+
+
+def _server_url(text: str) -> str:
+    """Checked here: the forwarder would take a bad URL for an unreachable server and retry forever."""
+    import httpx
+
+    try:
+        url = httpx.URL(text)
+    except httpx.InvalidURL as exc:
+        raise argparse.ArgumentTypeError(f"{exc}: {text!r}") from exc
+    if url.scheme not in ("http", "https") or not url.host:
+        raise argparse.ArgumentTypeError(f"not an http(s) URL: {text!r}")
+    return text
+
+
+def _boot_id(text: str) -> int:
+    if not re.fullmatch(r"[0-9a-f]{8}", text):
+        raise argparse.ArgumentTypeError(f"not 8 lower-case hex digits: {text!r}")
+    return int(text, 16)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="relay", description="BLE relay for the memory-recorder pin.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -80,6 +168,34 @@ def build_parser() -> argparse.ArgumentParser:
     dump.add_argument("dir", type=Path, help="directory for the .chunk files")
     dump.add_argument("--count", type=int, default=0, help="stop after this many chunks (default: never)")
     dump.set_defaults(func=_dump)
+    send = sub.add_parser(
+        "send",
+        help="send an audio file to the server as a pin would",
+        description="Send an audio file (any format ffmpeg reads) to the server in 10 s chunks, as if a pin had "
+        "recorded it. The relay's token is read from the RELAY_TOKEN environment variable.",
+    )
+    send.add_argument("file", type=Path, help="the audio file")
+    send.add_argument(
+        "--start",
+        type=_epoch_ms,
+        metavar="TIME",
+        help="when the first sample was recorded, e.g. 2026-12-15T09:30 (local time unless it has a UTC offset; "
+        "default: as if the recording ended now)",
+    )
+    send.add_argument("--codec", choices=CODECS, default=Codec.IMA_ADPCM_256.ingest_name, help="default %(default)s")
+    send.add_argument(
+        "--server", type=_server_url, default="http://127.0.0.1:8000", metavar="URL", help="default %(default)s"
+    )
+    send.add_argument("--relay-id", default="relay-laptop", metavar="ID", help="default %(default)s")
+    send.add_argument("--device", default="pin-file", metavar="ID", help="the pin to act as (default %(default)s)")
+    send.add_argument(
+        "--boot-id",
+        type=_boot_id,
+        metavar="HEX",
+        help="reuse the boot id of an earlier run, with the same file and --start, to continue it: the server ignores "
+        "the chunks it already has (default: random, a new recording)",
+    )
+    send.set_defaults(func=_send)
     return parser
 
 

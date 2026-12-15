@@ -18,6 +18,8 @@ uv run uvicorn recorder.api.main:app --reload     # http://localhost:8000
 
 Or the whole stack with Docker from the repository root: `cp .env.example .env`, edit it, `docker compose up --build`.
 
+To send it audio without a pin, use [`relay send`](../relay/README.md#send-an-audio-file-without-a-pin).
+
 ## Configuration
 
 Every tunable is in [`config/base.yaml`](config/base.yaml). Machine profiles in `config/profiles/` override it
