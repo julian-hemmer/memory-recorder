@@ -1,0 +1,27 @@
+[package]
+name = "recorder-host"
+description = "Host-side companion of the recorder firmware: QEMU emulation, microphone bridge, capture verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "recorder"
+path = "src/main.rs"
+
+[features]
+default = ["mic"]
+mic = ["dep:cpal"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+cpal = { version = "0.18", optional = true }
+ctrlc = "3"
+hound = "3"
+recorder-core = { path = "../recorder-core" }
+thiserror = "2"
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+target/
+build/
+recordings/
+*.wav
+Cargo.lock.bak
