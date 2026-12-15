@@ -6,9 +6,9 @@ It captures audio, encodes it, buffers it in PSRAM and serves it over the [BLE p
 Current state: it logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the service UUID,
 blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s). The audio is
 cut into 10 s IMA ADPCM [chunks](../docs/protocol/ble.md#chunks) that wait in a PSRAM buffer for the relay's ACK
-(about 12 minutes), and kept as PCM in a ring of the last minute that you can
-[download over USB](#listening-test-usb-dump). The GATT service that serves the chunks is the next issue
-(label `area:firmware`).
+(about 12 minutes) and are served over BLE by the [GATT service](#ble-gatt-service), and kept as PCM in a ring of
+the last minute that you can [download over USB](#listening-test-usb-dump). Bonding and the pairing window are
+next (#7, label `area:firmware`).
 
 ## Build
 
@@ -82,7 +82,8 @@ nothing, check the antenna.
 |---|---|
 | `main/` | `app_main`, project Kconfig (menu "Memory recorder") |
 | `components/adpcm/` | IMA ADPCM encoder, bit-exact with the server's decoder |
-| `components/ble/` | NimBLE peripheral: advertising, next the GATT service |
+| `components/ble/` | NimBLE peripheral: advertising, GATT service (Control, Data, Status), TX task |
+| `components/ble_proto/` | Control requests and responses, Status, Data frames (pure C, conformance-tested by the relay) |
 | `components/led/` | user LED |
 | `components/capture/` | PDM microphone on I2S0, clean-up, level log, ring of recent audio in PSRAM |
 | `components/chunkbuf/` | buffer of chunks waiting for an ACK: pure-C logic (`mr_chunkbuf`) and its thread-safe instance in PSRAM (`mr_chunkstore`) |
@@ -92,6 +93,7 @@ nothing, check the antenna.
 | `components/usb_console/` | line commands on the USB console: `gain`, `chunks`, `ack`, `dump`, `frame`, `resume`, `help` |
 | `components/dumpfmt/` | text framing of the USB dump: base64 frames with CRC (pure C) |
 | `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C): chunk payloads and the USB dump |
+| `tools/ble_smoke.py` | downloads, checks and ACKs chunks over BLE, writes them as a WAV (run from `relay/`) |
 | `tools/serial_dump.py` | downloads the recent audio over USB into a WAV (`uv run`, PEP 723) |
 | `test_host/` | host unit tests for pure-C components and the dump round trip: `make -C test_host test` |
 | `version.txt` | firmware version (managed by release-please, shown in the boot log and in Status) |
@@ -140,6 +142,39 @@ chunks          → buffer 74/74 chunks: seq 3..76, dropped 3
 ack 3           → ack 3: OK
 ack all         → acked 73 chunks
 ```
+
+## BLE GATT service
+
+The service of [docs/protocol/ble.md](../docs/protocol/ble.md): Control (write + indicate: GET, ACK, MUTE, SLEEP),
+Data (notify: chunk frames sized from the MTU), Status (read + notify: on changes, when a chunk arrives in an empty
+buffer, and every 60 s). After connecting, the pin asks for the 2M PHY and 251-byte packets. One TX task sends
+everything in order: a response is confirmed before the Data frames of its GET, and notifications wait while
+NimBLE is out of buffers.
+
+**Encryption is off until bonding exists (#7).** `CONFIG_MR_BLE_REQUIRE_ENCRYPTION` now defaults to `n`, but an
+`sdkconfig` created earlier keeps `y`; turn it off once:
+
+```bash
+sed -i 's/^CONFIG_MR_BLE_REQUIRE_ENCRYPTION=y/# CONFIG_MR_BLE_REQUIRE_ENCRYPTION is not set/' sdkconfig
+```
+
+Smoke test from the PC, until the relay's session exists (#12). Wait for a few chunks (or `chunks` in the monitor),
+then:
+
+```bash
+cd relay && uv run python ../firmware/tools/ble_smoke.py --count 3 -o ../ble.wav
+```
+
+```
+connected to AA:BB:CC:DD:EE:F2, MTU 247
+status: Status(protocol_version=1, state=<State.RECORDING: 0>, … ready_chunks=4, capacity_chunks=74, …)
+chunk 0: 160085 samples from 1532 ms, 342 frames, 81184 bytes in … s (… kB/s), CRC ok
+  ACK 0: OK
+…
+```
+
+`ble.wav` (IMA ADPCM) plays in VLC, `ffplay` or `sox`: that audio went through the chunker, the PSRAM buffer and
+BLE. Delete it after listening. `--no-ack` leaves the chunks on the pin.
 
 ## Listening test (USB dump)
 

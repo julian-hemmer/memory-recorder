@@ -13,7 +13,7 @@ CHUNKER_INC := -I$(C)/chunker/include -I$(ADPCM)/include -I$(C)/crc32/include
 TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker $(BUILD)/test_chunkbuf
 
 .PHONY: test clean
-test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin $(BUILD)/chunk_stdin
+test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin $(BUILD)/chunk_stdin $(BUILD)/pin_sim
 	@set -e; for t in $(TESTS); do $$t; done
 	$(PYTHON) test_dump_roundtrip.py $(BUILD)/dump_stdin
 
@@ -40,6 +40,12 @@ $(BUILD)/test_chunker: test_chunker.c test_util.h adpcm_ref.h $(CHUNKER_SRC) $(C
 
 $(BUILD)/test_chunkbuf: test_chunkbuf.c test_util.h $(C)/chunkbuf/mr_chunkbuf.c $(C)/chunkbuf/include/mr_chunkbuf.h $(CHUNKER_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(CHUNKER_INC) -I$(C)/chunkbuf/include $(C)/chunkbuf/mr_chunkbuf.c $(CHUNKER_SRC) test_chunkbuf.c -o $@
+
+PIN_SIM_SRC := $(C)/ble_proto/mr_proto.c $(C)/chunkbuf/mr_chunkbuf.c $(CHUNKER_SRC)
+PIN_SIM_INC := -I$(C)/ble_proto/include -I$(C)/chunkbuf/include $(CHUNKER_INC)
+
+$(BUILD)/pin_sim: pin_sim.c $(PIN_SIM_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(PIN_SIM_INC) $(PIN_SIM_SRC) pin_sim.c -o $@
 
 $(BUILD)/chunk_stdin: chunk_stdin.c $(CHUNKER_SRC) $(C)/chunker/include/mr_chunker.h | $(BUILD)
 	$(CC) $(CFLAGS) $(CHUNKER_INC) $(CHUNKER_SRC) chunk_stdin.c -o $@
