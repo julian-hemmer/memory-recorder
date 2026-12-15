@@ -1,0 +1,323 @@
+"""One connection to a pin: download every chunk, hand it over, then ACK it (docs/protocol/ble.md, "Typical session").
+
+The session does not know what happens to a chunk: it awaits a `ChunkSink` and sends ACK only if the sink returned.
+A sink that raises stops the session without ACK, so the chunk stays on the pin and is downloaded again next time
+(#13 forwards to the server there; `relay dump` writes files).
+
+Errors:
+- a missing frame, a bad CRC or a transfer that stalls → GET the same seq again, up to `max_attempts` times;
+- NOT_FOUND → nothing to download: wait for a Status notification (the pin sends one at least every 60 s);
+- an unknown `protocol_version` → disconnect and raise `UnsupportedProtocol`;
+- the link drops → `PinDisconnected` (reconnecting is the caller's job, #14).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from .link import PinLink
+from .protocol import (
+    MIN_MTU,
+    PROTOCOL_VERSION,
+    Chunk,
+    ChunkAssembler,
+    Opcode,
+    ProtocolError,
+    Response,
+    Result,
+    Status,
+    ack_request,
+    chunk_start_epoch_ms,
+    device_id,
+    get_request,
+)
+
+log = logging.getLogger(__name__)
+
+
+class SessionError(Exception):
+    """The session cannot go on; the link has been closed."""
+
+
+class PinDisconnected(SessionError):
+    pass
+
+
+class UnsupportedProtocol(SessionError):
+    def __init__(self, version: int) -> None:
+        super().__init__(
+            f"the pin speaks BLE protocol version {version}, this relay supports {PROTOCOL_VERSION}: "
+            "update the relay or the firmware"
+        )
+        self.version = version
+
+
+@dataclass(frozen=True)
+class DownloadedChunk:
+    """A checked chunk, with what the ingest protocol needs to forward it."""
+
+    chunk: Chunk
+    device_id: str
+    start_epoch_ms: int
+    status: Status  # the most recent Status when the chunk was received
+
+
+ChunkSink = Callable[[DownloadedChunk], Awaitable[None]]
+
+
+def _epoch_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+class _Disconnected:
+    pass
+
+
+_DISCONNECTED = _Disconnected()
+
+
+class PinSession:
+    def __init__(
+        self,
+        link: PinLink,
+        *,
+        response_timeout_s: float = 5.0,
+        frame_timeout_s: float = 3.0,
+        idle_timeout_s: float = 90.0,
+        busy_retry_s: float = 0.5,
+        max_attempts: int = 5,
+        clock_ms: Callable[[], int] = _epoch_ms,
+    ) -> None:
+        self.link = link
+        self.device_id = device_id(link.address)
+        self.response_timeout_s = response_timeout_s
+        self.frame_timeout_s = frame_timeout_s
+        self.idle_timeout_s = idle_timeout_s
+        self.busy_retry_s = busy_retry_s
+        self.max_attempts = max_attempts
+        self._clock_ms = clock_ms
+        self._responses: asyncio.Queue[Response | _Disconnected] = asyncio.Queue()
+        self._frames: asyncio.Queue[bytes | _Disconnected] = asyncio.Queue()
+        self._status_changed = asyncio.Event()
+        self._error: SessionError | None = None
+        self.status: Status | None = None
+        self._status_at_ms = 0
+        self._next_seq = 0
+        self.downloaded = 0
+        self.retries = 0
+
+    # -- listener (called by the link) ----------------------------------------------------------------------------
+
+    def on_control(self, data: bytes) -> None:
+        try:
+            self._responses.put_nowait(Response.unpack(data))
+        except ProtocolError as exc:
+            log.warning("%s: ignored Control indication: %s", self.device_id, exc)
+
+    def on_data(self, data: bytes) -> None:
+        self._frames.put_nowait(data)
+
+    def on_status(self, data: bytes) -> None:
+        try:
+            self._set_status(data)
+        except SessionError as exc:
+            self._fail(exc)
+        except ProtocolError as exc:
+            log.warning("%s: ignored Status notification: %s", self.device_id, exc)
+
+    def on_disconnect(self) -> None:
+        self._fail(PinDisconnected(f"{self.device_id} disconnected"))
+
+    # -- session ------------------------------------------------------------------------------------------------
+
+    async def start(self) -> Status:
+        """Check the MTU, read Status and subscribe. Disconnects before raising."""
+        try:
+            if self.link.mtu < MIN_MTU:
+                raise SessionError(f"negotiated MTU {self.link.mtu} is below the protocol minimum {MIN_MTU}")
+            self._set_status(await self.link.read_status())
+            await self.link.subscribe(self)
+        except BaseException:
+            await self.close()
+            raise
+        assert self.status is not None
+        log.info(
+            "%s: connected, MTU %d, firmware %s, boot %08x, %d chunk(s) ready, %d dropped",
+            self.device_id,
+            self.link.mtu,
+            ".".join(map(str, self.status.firmware_version)),
+            self.status.boot_id,
+            self.status.ready_chunks,
+            self.status.dropped_chunks,
+        )
+        return self.status
+
+    async def run(self, sink: ChunkSink, *, stop: asyncio.Event | None = None) -> None:
+        """Download, hand over and ACK chunks until `stop` is set (then returns) or the session fails (raises).
+
+        The link is closed when this returns or raises.
+        """
+        try:
+            if self.status is None:
+                await self.start()
+            while stop is None or not stop.is_set():
+                downloaded = await self._download_next()
+                if downloaded is None:
+                    await self._wait_for_status(stop)
+                    continue
+                await sink(downloaded)
+                await self._ack(downloaded.chunk.header.seq)
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        try:
+            await self.link.disconnect()
+        except Exception as exc:  # already gone, BlueZ error…: nothing more to do
+            log.debug("%s: disconnect: %s", self.device_id, exc)
+
+    # -- steps --------------------------------------------------------------------------------------------------
+
+    async def _download_next(self) -> DownloadedChunk | None:
+        """The next chunk, checked; None if the pin has none."""
+        seq = self._next_seq
+        for attempt in range(1, self.max_attempts + 1):
+            response = await self._request(get_request(seq))
+            if response.result is Result.NOT_FOUND:
+                return None
+            if response.result is Result.BUSY:
+                await self._sleep(self.busy_retry_s)
+                continue
+            if response.result is not Result.OK:
+                raise await self._abort(SessionError(f"GET {seq} answered {response.result.name}"))
+            got_seq, n_frames = response.get_params()
+            try:
+                chunk = await self._receive(ChunkAssembler(got_seq, n_frames))
+            except ProtocolError as exc:
+                self.retries += 1
+                log.warning("%s: seq %d attempt %d: %s, GET again", self.device_id, got_seq, attempt, exc)
+                seq = got_seq
+                continue
+            if chunk.header.boot_id != self._boot_id():
+                raise await self._abort(
+                    SessionError(f"chunk {got_seq} is from boot {chunk.header.boot_id:08x}, not the current boot")
+                )
+            if got_seq != seq:
+                log.warning("%s: chunks %d…%d are gone (buffer overflow)", self.device_id, seq, got_seq - 1)
+            self.downloaded += 1
+            assert self.status is not None
+            start = chunk_start_epoch_ms(chunk.header.start_uptime_ms, self.status, self._status_at_ms)
+            return DownloadedChunk(chunk, self.device_id, start, self.status)
+        raise await self._abort(SessionError(f"GET {seq} failed {self.max_attempts} times"))
+
+    async def _receive(self, assembler: ChunkAssembler) -> Chunk:
+        while not assembler.complete:
+            try:
+                frame = await asyncio.wait_for(self._frames.get(), self.frame_timeout_s)
+            except TimeoutError:
+                raise ProtocolError(f"transfer stalled, missing frames {assembler.missing()[:10]}") from None
+            if isinstance(frame, _Disconnected):
+                raise self._raise_error()
+            try:
+                assembler.add(frame)
+            except ProtocolError as exc:  # a late frame of an earlier transfer, for instance
+                log.debug("%s: ignored Data frame: %s", self.device_id, exc)
+        return assembler.chunk()
+
+    async def _ack(self, seq: int) -> None:
+        response = await self._request(ack_request(seq))
+        if response.result is Result.NOT_FOUND:
+            log.info("%s: ACK %d: already freed", self.device_id, seq)
+        elif response.result is not Result.OK:
+            raise await self._abort(SessionError(f"ACK {seq} answered {response.result.name}"))
+        self._next_seq = seq + 1
+
+    async def _request(self, request: bytes) -> Response:
+        opcode = Opcode(request[0])
+        self._drain_frames()
+        await self._link_call(lambda: self.link.write_control(request))
+        while True:
+            try:
+                response = await asyncio.wait_for(self._responses.get(), self.response_timeout_s)
+            except TimeoutError:
+                error = SessionError(f"no answer to {opcode.name} within {self.response_timeout_s} s")
+                raise await self._abort(error) from None
+            if isinstance(response, _Disconnected):
+                raise self._raise_error()
+            if response.opcode is opcode:
+                return response
+            log.warning(
+                "%s: ignored response to %s while waiting for %s", self.device_id, response.opcode.name, opcode.name
+            )
+
+    async def _wait_for_status(self, stop: asyncio.Event | None) -> None:
+        self._status_changed.clear()
+        waiters = [asyncio.ensure_future(self._status_changed.wait())]
+        if stop is not None:
+            waiters.append(asyncio.ensure_future(stop.wait()))
+        try:
+            await asyncio.wait(waiters, timeout=self.idle_timeout_s, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiters:
+                waiter.cancel()
+        if self._error is not None:
+            raise self._raise_error()
+
+    async def _sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        if self._error is not None:
+            raise self._raise_error()
+
+    # -- state --------------------------------------------------------------------------------------------------
+
+    def _set_status(self, data: bytes) -> None:
+        status = Status.unpack(data)
+        if status.protocol_version != PROTOCOL_VERSION:
+            raise UnsupportedProtocol(status.protocol_version)
+        if self.status is not None and status.boot_id != self.status.boot_id:
+            log.warning("%s: the pin restarted (boot %08x), seq starts again from 0", self.device_id, status.boot_id)
+            self._next_seq = 0
+        self.status = status
+        self._status_at_ms = self._clock_ms()
+        self._status_changed.set()
+
+    def _boot_id(self) -> int:
+        assert self.status is not None
+        return self.status.boot_id
+
+    def _fail(self, error: SessionError) -> None:
+        if self._error is None:
+            self._error = error
+        self._responses.put_nowait(_DISCONNECTED)
+        self._frames.put_nowait(_DISCONNECTED)
+        self._status_changed.set()
+
+    def _raise_error(self) -> SessionError:
+        assert self._error is not None
+        return self._error
+
+    async def _abort(self, error: SessionError) -> SessionError:
+        self._fail(error)
+        await self.close()
+        return error
+
+    def _drain_frames(self) -> None:
+        while not self._frames.empty():
+            item = self._frames.get_nowait()
+            if isinstance(item, _Disconnected):
+                self._frames.put_nowait(item)
+                return
+
+    async def _link_call(self, call: Callable[[], Awaitable[None]]) -> None:
+        if self._error is not None:
+            raise self._raise_error()
+        try:
+            await call()
+        except Exception as exc:
+            if self._error is not None:
+                raise self._raise_error() from exc
+            raise await self._abort(PinDisconnected(f"{self.device_id}: {exc}")) from exc
