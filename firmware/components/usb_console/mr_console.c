@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mr_ble.h"
 #include "mr_capture.h"
 #include "mr_chunkstore.h"
 #include "mr_dumpfmt.h"
@@ -121,6 +122,34 @@ static void cmd_ack(const char *arg) {
     }
 }
 
+static void cmd_pair(void) {
+    mr_ble_open_pairing_window();
+    printf("pairing window open for %" PRIu32 " s: pair from the relay now\n", mr_ble_pairing_window_left_s());
+}
+
+static void cmd_bonds(void) {
+    uint8_t addrs[8][6];
+    int n = mr_ble_bonded_peers(addrs, 8);
+    printf("%d bonded central(s)\n", n);
+    for (int i = 0; i < n && i < 8; i++) {
+        const uint8_t *a = addrs[i];
+        printf("  %02X:%02X:%02X:%02X:%02X:%02X\n", a[5], a[4], a[3], a[2], a[1], a[0]);
+    }
+    uint32_t left = mr_ble_pairing_window_left_s();
+    printf("pairing window: %s", left ? "open, " : "closed\n");
+    if (left) {
+        printf("%" PRIu32 " s left\n", left);
+    }
+}
+
+static void cmd_unpair(const char *arg) {
+    if (strcmp(arg, "all") != 0) {
+        printf("usage: unpair all   (forgets every bonded relay; they must pair again)\n");
+        return;
+    }
+    printf("%s\n", mr_ble_clear_bonds() == ESP_OK ? "all bonds cleared" : "clearing bonds failed");
+}
+
 static void cmd_gain(const char *arg) {
     if (*arg) {
         int db = atoi(arg);
@@ -137,6 +166,9 @@ static void cmd_help(void) {
     printf(
         "commands:\n"
         "  gain [dB]       show or set the microphone gain (0..48, default %d)\n"
+        "  pair            open the BLE pairing window (new relays may pair)\n"
+        "  bonds           list bonded relays and the pairing window\n"
+        "  unpair all      forget every bonded relay\n"
         "  chunks          chunk buffer: waiting chunks, capacity, dropped\n"
         "  ack <seq>|all   free chunks as the relay's ACK would\n"
         "  dump [seconds]  print the most recent audio as MRDUMP lines (use tools/serial_dump.py)\n"
@@ -167,6 +199,12 @@ static void run(char *line) {
         cmd_frame(arg);
     } else if (strcmp(line, "resume") == 0) {
         end_dump();
+    } else if (strcmp(line, "pair") == 0) {
+        cmd_pair();
+    } else if (strcmp(line, "bonds") == 0) {
+        cmd_bonds();
+    } else if (strcmp(line, "unpair") == 0) {
+        cmd_unpair(arg);
     } else if (strcmp(line, "chunks") == 0) {
         cmd_chunks();
     } else if (strcmp(line, "ack") == 0) {

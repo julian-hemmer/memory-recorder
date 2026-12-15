@@ -43,9 +43,11 @@ void app_main(void) {
     ESP_ERROR_CHECK(mr_console_start());
 
     for (;;) {
+        // a slow blink while recording, a fast one while the pairing window is open
+        bool pairing = mr_ble_pairing_window_left_s() > 0;
         mr_led_set(true);
         vTaskDelay(pdMS_TO_TICKS(50));
         mr_led_set(false);
-        vTaskDelay(pdMS_TO_TICKS(1950));
+        vTaskDelay(pdMS_TO_TICKS(pairing ? 200 : 1950));
     }
 }

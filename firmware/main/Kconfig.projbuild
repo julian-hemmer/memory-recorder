@@ -12,10 +12,17 @@ menu "Memory recorder"
 
     config MR_BLE_REQUIRE_ENCRYPTION
         bool "Require an encrypted (bonded) link for the GATT service"
-        default n
+        default y
         help
-            See docs/protocol/ble.md, "Security". Off until bonding and the pairing window exist (#7), which
-            turns it on by default.
+            See docs/protocol/ble.md, "Security": only bonded centrals may use the service. Turn off only for
+            development.
+
+    config MR_BLE_PAIRING_WINDOW_S
+        int "Pairing window (s)"
+        range 10 600
+        default 120
+        help
+            New pairings are accepted only this long after power-on or after the `pair` console command.
 
     menu "Microphone"
 

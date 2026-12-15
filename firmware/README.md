@@ -6,9 +6,9 @@ It captures audio, encodes it, buffers it in PSRAM and serves it over the [BLE p
 Current state: it logs the firmware version and PSRAM size, advertises as `MemRec-XXXX` with the service UUID,
 blinks the LED every 2 s, and captures the microphone (16 kHz, high-pass, gain, level log every 10 s). The audio is
 cut into 10 s IMA ADPCM [chunks](../docs/protocol/ble.md#chunks) that wait in a PSRAM buffer for the relay's ACK
-(about 12 minutes) and are served over BLE by the [GATT service](#ble-gatt-service), and kept as PCM in a ring of
-the last minute that you can [download over USB](#listening-test-usb-dump). Bonding and the pairing window are
-next (#7, label `area:firmware`).
+(about 12 minutes) and are served over BLE by the [GATT service](#ble-gatt-service) to bonded relays only
+([pairing](#pairing-bonding)), and kept as PCM in a ring of the last minute that you can
+[download over USB](#listening-test-usb-dump). Next: mute, deep sleep and power work (label `area:firmware`).
 
 ## Build
 
@@ -82,15 +82,15 @@ nothing, check the antenna.
 |---|---|
 | `main/` | `app_main`, project Kconfig (menu "Memory recorder") |
 | `components/adpcm/` | IMA ADPCM encoder, bit-exact with the server's decoder |
-| `components/ble/` | NimBLE peripheral: advertising, GATT service (Control, Data, Status), TX task |
-| `components/ble_proto/` | Control requests and responses, Status, Data frames (pure C, conformance-tested by the relay) |
+| `components/ble/` | NimBLE peripheral: advertising, GATT service (Control, Data, Status), TX task, bonding |
+| `components/ble_proto/` | Control requests and responses, Status, Data frames, pairing policy (pure C, conformance-tested by the relay) |
 | `components/led/` | user LED |
 | `components/capture/` | PDM microphone on I2S0, clean-up, level log, ring of recent audio in PSRAM |
 | `components/chunkbuf/` | buffer of chunks waiting for an ACK: pure-C logic (`mr_chunkbuf`) and its thread-safe instance in PSRAM (`mr_chunkstore`) |
 | `components/chunker/` | cuts the PCM into chunks of ADPCM blocks with their 32-byte header (pure C) |
 | `components/dsp/` | high-pass, saturating gain, level meter (pure C) |
 | `components/pcm_ring/` | ring of the most recent samples (pure C) |
-| `components/usb_console/` | line commands on the USB console: `gain`, `chunks`, `ack`, `dump`, `frame`, `resume`, `help` |
+| `components/usb_console/` | line commands on the USB console: `pair`, `bonds`, `unpair`, `gain`, `chunks`, `ack`, `dump`, `frame`, `resume`, `help` |
 | `components/dumpfmt/` | text framing of the USB dump: base64 frames with CRC (pure C) |
 | `components/crc32/` | CRC-32, same as Python's `zlib.crc32` (pure C): chunk payloads and the USB dump |
 | `tools/ble_smoke.py` | downloads, checks and ACKs chunks over BLE, writes them as a WAV (run from `relay/`) |
@@ -151,14 +151,40 @@ buffer, and every 60 s). After connecting, the pin asks for the 2M PHY and 251-b
 everything in order: a response is confirmed before the Data frames of its GET, and notifications wait while
 NimBLE is out of buffers.
 
-**Encryption is off until bonding exists (#7).** `CONFIG_MR_BLE_REQUIRE_ENCRYPTION` now defaults to `n`, but an
-`sdkconfig` created earlier keeps `y`; turn it off once:
+### Pairing (bonding)
+
+Only bonded centrals may use the service (`CONFIG_MR_BLE_REQUIRE_ENCRYPTION=y`): LE Secure Connections, Just Works
+(the pin has no screen or button), keys kept in NVS so they survive reboots. A **new** central may pair only during
+the **pairing window**: the first 120 s after power-on (`CONFIG_MR_BLE_PAIRING_WINDOW_S`), or 120 s after typing
+`pair` in the monitor. The LED blinks fast while the window is open, and it closes as soon as a pairing succeeds.
+Outside the window an unknown central is disconnected right away (`… is not bonded and the pairing window is
+closed: refused`). Up to 3 bonds (`CONFIG_BT_NIMBLE_MAX_BONDS`).
+
+**After updating to this version, recreate `sdkconfig`** so it picks up bonding and NVS storage from
+`sdkconfig.defaults` (an older one keeps bonds in RAM only, or has encryption off):
 
 ```bash
-sed -i 's/^CONFIG_MR_BLE_REQUIRE_ENCRYPTION=y/# CONFIG_MR_BLE_REQUIRE_ENCRYPTION is not set/' sdkconfig
+rm sdkconfig && idf.py set-target esp32s3   # in Docker as in "Build"
 ```
 
-Smoke test from the PC, until the relay's session exists (#12). Wait for a few chunks (or `chunks` in the monitor),
+Pair the PC once, inside the window (`relay pair` will do this, #16):
+
+```bash
+bluetoothctl
+[bluetooth]# scan le          # wait for MemRec-XXXX, then
+[bluetooth]# pair AA:BB:CC:DD:EE:F2
+[bluetooth]# trust AA:BB:CC:DD:EE:F2
+[bluetooth]# scan off
+[bluetooth]# quit
+```
+
+The monitor shows `bonded with …; pairing window closed`. From then on the PC connects at any time and the link is
+encrypted with the stored keys. Console commands: `bonds` (bonded centrals and the window), `pair` (open the window
+again), `unpair all` (forget every bond; on the PC also run `bluetoothctl remove AA:BB:…`).
+
+### Smoke test
+
+From the paired PC, until the relay's session exists (#12). Wait for a few chunks (or `chunks` in the monitor),
 then:
 
 ```bash
