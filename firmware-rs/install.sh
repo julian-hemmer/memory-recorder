@@ -6,6 +6,7 @@ QEMU_STAMP="esp_develop_9.2.2_20261109"
 QEMU_HOME="${QEMU_HOME:-$HOME/.local/opt/esp-qemu}"
 ESP_EXPORT_FILE="${ESP_EXPORT_FILE:-$HOME/export-esp.sh}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKDIR=""
 
 if [ -t 1 ]; then
     bold=$'\033[1m'; green=$'\033[32m'; yellow=$'\033[33m'; red=$'\033[31m'; reset=$'\033[0m'
@@ -18,6 +19,8 @@ note() { printf '    %s\n' "$*"; }
 warn() { printf '%s    %s%s\n' "$yellow" "$*" "$reset" >&2; }
 die() { printf '%serror:%s %s\n' "$red" "$reset" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+cleanup() { [ -z "$WORKDIR" ] || rm -rf "$WORKDIR"; }
+trap cleanup EXIT
 
 qemu_asset() {
     case "$(uname -s)-$(uname -m)" in
@@ -103,19 +106,18 @@ install_qemu() {
     fi
     local asset
     asset="$(qemu_asset)" || die "No prebuilt QEMU for $(uname -s)/$(uname -m)."
-    local platform expected file url workdir
+    local platform expected file url
     platform="${asset% *}"
     expected="${asset#* }"
     file="qemu-xtensa-softmmu-${QEMU_STAMP}-${platform}.tar.xz"
     url="https://github.com/espressif/qemu/releases/download/${QEMU_TAG}/${file}"
-    workdir="$(mktemp -d)"
-    trap 'rm -rf "$workdir"' RETURN
+    WORKDIR="$(mktemp -d)"
     note "Downloading $file"
-    curl -fL --progress-bar -o "$workdir/$file" "$url"
-    [ "$(sha256_of "$workdir/$file")" = "$expected" ] || die "Checksum mismatch for $file, refusing to install it."
+    curl -fL --progress-bar -o "$WORKDIR/$file" "$url"
+    [ "$(sha256_of "$WORKDIR/$file")" = "$expected" ] || die "Checksum mismatch for $file, refusing to install it."
     note "Checksum verified"
     mkdir -p "$QEMU_HOME"
-    tar -xJf "$workdir/$file" -C "$QEMU_HOME"
+    tar -xJf "$WORKDIR/$file" -C "$QEMU_HOME"
     [ -x "$target" ] || die "QEMU binary not found after extraction."
     note "$("$target" --version | head -1)"
 }

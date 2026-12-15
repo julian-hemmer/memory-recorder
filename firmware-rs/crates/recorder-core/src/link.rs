@@ -188,6 +188,7 @@ mod tests {
     #[test]
     fn blank_lines_are_ignored() {
         let mut buffer = LineBuffer::new();
-        assert!(feed(&mut buffer, b"\n\r\n").is_empty());
+        let lines = feed(&mut buffer, b"\n\r\n");
+        assert_eq!(lines, Vec::<Result<Vec<u8>, LinkError>>::new());
     }
 }
