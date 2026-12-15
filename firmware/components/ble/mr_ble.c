@@ -14,9 +14,11 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
+#include "host/ble_store.h"
 #include "host/util/util.h"
 #include "mr_capture.h"
 #include "mr_chunkstore.h"
+#include "mr_pairing.h"
 #include "mr_proto.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -24,6 +26,9 @@
 #include "sdkconfig.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "store/config/ble_store_config.h"
+
+void ble_store_config_init(void);  // not in the header; declared like the ESP-IDF examples do
 
 static const char *TAG = "ble";
 
@@ -42,11 +47,15 @@ static const ble_uuid128_t STATUS_UUID = BLE_UUID128_INIT(MR_UUID128(MR_UUID_STA
 #define NOTIFY_RETRY_MS 2
 
 #ifdef CONFIG_MR_BLE_REQUIRE_ENCRYPTION
+#define REQUIRE_ENCRYPTION true
 #define ENC_READ BLE_GATT_CHR_F_READ_ENC
 #define ENC_WRITE BLE_GATT_CHR_F_WRITE_ENC
+#define ENC_SUBSCRIBE BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC  // the CCCD write (subscribing) needs encryption too
 #else
+#define REQUIRE_ENCRYPTION false
 #define ENC_READ 0
 #define ENC_WRITE 0
+#define ENC_SUBSCRIBE 0
 #endif
 
 static uint8_t s_own_addr_type;
@@ -60,6 +69,10 @@ static atomic_bool s_transfer_busy;
 static atomic_uint s_state = MR_STATE_RECORDING;
 static uint32_t s_boot_id;
 static uint8_t s_fw_version[3];
+
+static mr_pairing_window_t s_window;
+static portMUX_TYPE s_window_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool s_peer_was_bonded;  // at connection time (host task only)
 
 // Everything the pin sends goes through one TX task, in order: a response is indicated and confirmed before the
 // Data frames of its GET, and before the next response (ATT allows one outstanding indication).
@@ -173,15 +186,15 @@ static const struct ble_gatt_svc_def SERVICES[] = {
             (struct ble_gatt_chr_def[]){
                 {.uuid = &CONTROL_UUID.u,
                  .access_cb = access_cb,
-                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_INDICATE | ENC_WRITE,
+                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_INDICATE | ENC_WRITE | ENC_SUBSCRIBE,
                  .val_handle = &s_control_handle},
                 {.uuid = &DATA_UUID.u,
                  .access_cb = access_cb,
-                 .flags = BLE_GATT_CHR_F_NOTIFY,
+                 .flags = BLE_GATT_CHR_F_NOTIFY | ENC_SUBSCRIBE,
                  .val_handle = &s_data_handle},
                 {.uuid = &STATUS_UUID.u,
                  .access_cb = access_cb,
-                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY | ENC_READ,
+                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY | ENC_READ | ENC_SUBSCRIBE,
                  .val_handle = &s_status_handle},
                 {0},
             },
@@ -309,9 +322,102 @@ static void tx_task(void *arg) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Pairing and bonds
+
+static uint64_t uptime_ms(void) {
+    return (uint64_t)esp_timer_get_time() / 1000;
+}
+
+static bool window_open(void) {
+    taskENTER_CRITICAL(&s_window_lock);
+    bool open = mr_pairing_window_is_open(&s_window, uptime_ms());
+    taskEXIT_CRITICAL(&s_window_lock);
+    return open;
+}
+
+void mr_ble_open_pairing_window(void) {
+    taskENTER_CRITICAL(&s_window_lock);
+    mr_pairing_window_open(&s_window, uptime_ms(), CONFIG_MR_BLE_PAIRING_WINDOW_S * 1000u);
+    taskEXIT_CRITICAL(&s_window_lock);
+    ESP_LOGI(TAG, "pairing window open for %d s", CONFIG_MR_BLE_PAIRING_WINDOW_S);
+}
+
+uint32_t mr_ble_pairing_window_left_s(void) {
+    taskENTER_CRITICAL(&s_window_lock);
+    uint32_t left = mr_pairing_window_left_s(&s_window, uptime_ms());
+    taskEXIT_CRITICAL(&s_window_lock);
+    return left;
+}
+
+static void close_window(void) {
+    taskENTER_CRITICAL(&s_window_lock);
+    mr_pairing_window_close(&s_window);
+    taskEXIT_CRITICAL(&s_window_lock);
+}
+
+static bool peer_bonded(const ble_addr_t *addr) {
+    struct ble_store_key_sec key = {.peer_addr = *addr};
+    struct ble_store_value_sec value;
+    return ble_store_read_peer_sec(&key, &value) == 0;
+}
+
+static void format_addr(char *out, size_t size, const ble_addr_t *a) {
+    snprintf(out, size, "%02X:%02X:%02X:%02X:%02X:%02X", a->val[5], a->val[4], a->val[3], a->val[2], a->val[1],
+             a->val[0]);
+}
+
+int mr_ble_bonded_peers(uint8_t (*addrs)[6], int max) {
+    ble_addr_t peers[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    int n = 0;
+    if (ble_store_util_bonded_peers(peers, &n, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) != 0) {
+        return 0;
+    }
+    for (int i = 0; i < n && i < max; i++) {
+        memcpy(addrs[i], peers[i].val, 6);
+    }
+    return n;
+}
+
+esp_err_t mr_ble_clear_bonds(void) {
+    int rc = ble_store_clear();
+    uint16_t conn = (uint16_t)atomic_load(&s_conn);
+    if (conn != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    ESP_LOGW(TAG, "all bonds cleared");
+    return rc == 0 ? ESP_OK : ESP_FAIL;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // GAP
 
+// Returns false when the central was refused (and is being disconnected).
+static bool admit(uint16_t conn) {
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(conn, &desc) != 0) {
+        return false;
+    }
+    char addr[18];
+    format_addr(addr, sizeof addr, &desc.peer_id_addr);
+    s_peer_was_bonded = peer_bonded(&desc.peer_id_addr);
+    bool open = window_open();
+    if (!mr_pairing_accept_connection(REQUIRE_ENCRYPTION, s_peer_was_bonded, open)) {
+        ESP_LOGW(TAG, "%s is not bonded and the pairing window is closed: refused (type `pair` in the console)", addr);
+        ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
+        return false;
+    }
+    ESP_LOGI(TAG, "%s connected (%s)", addr,
+             s_peer_was_bonded ? "bonded" : (open ? "not bonded, pairing window open" : "not bonded"));
+    if (REQUIRE_ENCRYPTION && s_peer_was_bonded) {
+        ble_gap_security_initiate(conn);  // encrypt with the stored keys right away
+    }
+    return true;
+}
+
 static void on_connect(uint16_t conn) {
+    if (!admit(conn)) {
+        return;
+    }
     atomic_store(&s_conn, conn);
     // faster link for the Data frames (docs/protocol/ble.md, "Connection parameters")
     int rc =
@@ -355,6 +461,36 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
                 advertise(false);
             }
             break;
+        case BLE_GAP_EVENT_ENC_CHANGE: {
+            struct ble_gap_conn_desc desc;
+            if (event->enc_change.status != 0 || ble_gap_conn_find(event->enc_change.conn_handle, &desc) != 0) {
+                ESP_LOGW(TAG, "encryption failed status=%d", event->enc_change.status);
+                break;
+            }
+            if (desc.sec_state.bonded && !s_peer_was_bonded) {
+                char addr[18];
+                format_addr(addr, sizeof addr, &desc.peer_id_addr);
+                ESP_LOGI(TAG, "bonded with %s; pairing window closed", addr);
+                s_peer_was_bonded = true;
+                close_window();
+            } else {
+                ESP_LOGI(TAG, "link encrypted (%s)", desc.sec_state.bonded ? "bonded" : "not bonded");
+            }
+            break;
+        }
+        case BLE_GAP_EVENT_REPEAT_PAIRING: {
+            // a bonded central pairs again: it lost its keys, or someone pretends to be it
+            struct ble_gap_conn_desc desc;
+            if (!mr_pairing_allow_repeat(window_open()) ||
+                ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) != 0) {
+                ESP_LOGW(TAG, "repeated pairing refused: pairing window closed");
+                return BLE_GAP_REPEAT_PAIRING_IGNORE;
+            }
+            ble_store_util_delete_peer(&desc.peer_id_addr);
+            s_peer_was_bonded = false;
+            ESP_LOGI(TAG, "repeated pairing: old bond deleted");
+            return BLE_GAP_REPEAT_PAIRING_RETRY;
+        }
         case BLE_GAP_EVENT_MTU:
             ESP_LOGI(TAG, "mtu=%d", event->mtu.value);
             break;
@@ -471,6 +607,17 @@ esp_err_t mr_ble_start(void) {
     }
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
+    // LE Secure Connections, Just Works (no display, no button), bonding; keys kept in NVS
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_sc_only = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_store_config_init();
+    mr_ble_open_pairing_window();  // after power-on
     ble_svc_gap_init();
     ble_svc_gatt_init();
     int rc = ble_gatts_count_cfg(SERVICES);

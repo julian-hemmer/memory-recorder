@@ -10,7 +10,7 @@ DUMPFMT_INC := -I$(C)/dumpfmt/include -I$(C)/crc32/include
 CHUNKER_SRC := $(C)/chunker/mr_chunker.c $(ADPCM)/ima_adpcm.c $(C)/crc32/mr_crc32.c
 CHUNKER_INC := -I$(C)/chunker/include -I$(ADPCM)/include -I$(C)/crc32/include
 
-TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker $(BUILD)/test_chunkbuf
+TESTS := $(BUILD)/test_adpcm $(BUILD)/test_dsp $(BUILD)/test_pcm_ring $(BUILD)/test_dumpfmt $(BUILD)/test_chunker $(BUILD)/test_chunkbuf $(BUILD)/test_pairing
 
 .PHONY: test clean
 test: $(TESTS) $(BUILD)/encode_stdin $(BUILD)/dump_stdin $(BUILD)/chunk_stdin $(BUILD)/pin_sim
@@ -40,6 +40,9 @@ $(BUILD)/test_chunker: test_chunker.c test_util.h adpcm_ref.h $(CHUNKER_SRC) $(C
 
 $(BUILD)/test_chunkbuf: test_chunkbuf.c test_util.h $(C)/chunkbuf/mr_chunkbuf.c $(C)/chunkbuf/include/mr_chunkbuf.h $(CHUNKER_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(CHUNKER_INC) -I$(C)/chunkbuf/include $(C)/chunkbuf/mr_chunkbuf.c $(CHUNKER_SRC) test_chunkbuf.c -o $@
+
+$(BUILD)/test_pairing: test_pairing.c test_util.h $(C)/ble_proto/mr_pairing.c $(C)/ble_proto/include/mr_pairing.h | $(BUILD)
+	$(CC) $(CFLAGS) -I$(C)/ble_proto/include $(C)/ble_proto/mr_pairing.c test_pairing.c -o $@
 
 PIN_SIM_SRC := $(C)/ble_proto/mr_proto.c $(C)/chunkbuf/mr_chunkbuf.c $(CHUNKER_SRC)
 PIN_SIM_INC := -I$(C)/ble_proto/include -I$(C)/chunkbuf/include $(CHUNKER_INC)

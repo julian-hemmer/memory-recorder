@@ -24,3 +24,13 @@ void mr_ble_set_boot_id(uint32_t boot_id);
 
 // Called by the capture after each stored chunk: Status is notified when the buffer was empty before.
 void mr_ble_chunk_stored(bool buffer_was_empty);
+
+// Pairing window (docs/protocol/ble.md, "Security"): opened for CONFIG_MR_BLE_PAIRING_WINDOW_S at boot and by the
+// `pair` console command; closed early by a successful new pairing.
+void mr_ble_open_pairing_window(void);
+uint32_t mr_ble_pairing_window_left_s(void);  // 0 when closed
+
+// Bonded centrals (identity addresses), stored in NVS. Returns how many, writes up to max of them.
+int mr_ble_bonded_peers(uint8_t (*addrs)[6], int max);
+// Forgets every bond and drops the current connection.
+esp_err_t mr_ble_clear_bonds(void);
