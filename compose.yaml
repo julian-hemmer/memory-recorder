@@ -1,10 +1,11 @@
 # Server stack for development: docker compose up --build  (copy .env.example to .env first)
-# The worker (Whisper, diarisation) and Ollama are added with milestones M1-M3 (docs/ROADMAP.md).
+# NVIDIA GPU: docker compose -f compose.yaml -f compose.gpu.yaml up --build  (or set COMPOSE_FILE in .env)
 services:
   server:
     build:
       context: .
       dockerfile: server/Dockerfile
+      target: server
     environment:
       RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
       DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
@@ -22,6 +23,34 @@ services:
       db:
         condition: service_healthy
 
+  # Transcribes the spooled audio. Downloads the Whisper model (about 1.6 GB) the first time.
+  worker:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: worker
+    environment:
+      RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
+      DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
+    volumes:
+      - spool:/spool
+      - models:/models
+    mem_limit: 8g
+    memswap_limit: 8g
+    ulimits:
+      core: 0
+    restart: on-failure
+    stop_grace_period: 5m   # finishes the current window
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Runs the language model for summaries (#26); nothing calls it yet.
+  ollama:
+    image: ollama/ollama:0.34.2
+    volumes:
+      - ollama:/root/.ollama
+
   db:
     image: pgvector/pgvector:pg17
     environment:
@@ -37,6 +66,8 @@ services:
 
 volumes:
   pgdata:
+  models:
+  ollama:
   spool:
     driver: local
     driver_opts:

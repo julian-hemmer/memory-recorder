@@ -78,9 +78,15 @@ erDiagram
 
 `windows.status` (`pending`, `processing`, `done`, `failed`) with `attempts` and `locked_until` is the queue; a partial
 index covers only the open windows. Workers claim with `FOR UPDATE SKIP LOCKED` and a lease, so two workers never take
-the same window and a crashed worker's window becomes claimable again when its lease expires (the claim statement is
-exercised in `tests/db/test_queue.py`). Handlers must be idempotent. `NOTIFY` may wake workers up, but the table stays
-the source of truth.
+the same window and a crashed worker's window becomes claimable again when its lease expires (the claim statement,
+`CLAIM` in `pipeline/transcription.py`, is exercised in `tests/db/test_queue.py`). A failed attempt keeps the window
+`processing` and shortens its lease to `window.retry_delay_s`; after `window.max_attempts` the window is `failed`.
+Results are written only if `attempts` is still the number the worker claimed. Handlers must be idempotent. `NOTIFY` may
+wake workers up, but the table stays the source of truth.
+
+A window covers consecutive `seq` only. `offset_map` lists the pieces of audio that were transcribed
+(`{"sample": first sample in the window's audio, "starts_at": real time}`), and `utterances.words` holds
+`{"word", "start", "end"}` in seconds from the utterance's `starts_at`.
 
 ## Working with migrations
 

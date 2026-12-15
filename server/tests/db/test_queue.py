@@ -3,20 +3,9 @@ from __future__ import annotations
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from .factories import make_device, make_recording, make_window
+from recorder.pipeline.transcription import CLAIM
 
-CLAIM = """
-UPDATE windows
-SET status = 'processing', attempts = attempts + 1, locked_until = now() + make_interval(secs => :lease)
-WHERE id = (
-    SELECT id FROM windows
-    WHERE status = 'pending' OR (status = 'processing' AND locked_until < now())
-    ORDER BY id
-    FOR UPDATE SKIP LOCKED
-    LIMIT 1
-)
-RETURNING id
-"""
+from .factories import make_device, make_recording, make_window
 
 
 def seed_windows(session: Session, count: int) -> list[int]:

@@ -1,0 +1,113 @@
+"""Speech to text with faster-whisper, and filters for what Whisper makes up on noise."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import numpy as np
+import numpy.typing as npt
+
+from ..config import SttCfg
+
+log = logging.getLogger(__name__)
+
+Audio = npt.NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class Word:
+    text: str
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
+class Sentence:
+    """Times are seconds into the audio given to the transcriber."""
+
+    text: str
+    start_s: float
+    end_s: float
+    avg_logprob: float = 0.0
+    no_speech_prob: float = 0.0
+    words: list[Word] = field(default_factory=list)
+
+
+class SpeechToText(Protocol):
+    def load(self) -> None: ...
+
+    def transcribe(self, audio: Audio) -> list[Sentence]: ...
+
+
+def comparable(text: str) -> str:
+    return text.casefold().replace("\N{RIGHT SINGLE QUOTATION MARK}", "'")
+
+
+def drop_reason(sentence: Sentence, cfg: SttCfg) -> str | None:
+    """Why this sentence is probably not something that was said, or None to keep it."""
+    text = comparable(sentence.text)
+    if not text.strip():
+        return "empty"
+    if sentence.no_speech_prob > cfg.max_no_speech_prob:
+        return "no_speech"
+    if sentence.avg_logprob < cfg.min_avg_logprob:
+        return "low_logprob"
+    if any(comparable(phrase) in text for phrase in cfg.hallucination_blocklist):
+        return "blocklist"
+    return None
+
+
+class WhisperTranscriber:
+    def __init__(self, cfg: SttCfg) -> None:
+        self.cfg = cfg
+        self._model: Any = None
+
+    def load(self) -> None:
+        """Downloads the model the first time (into HF_HOME)."""
+        if self._model is not None:
+            return
+        from faster_whisper import WhisperModel  # only installed with the `worker` extra
+
+        started = time.monotonic()
+        self._model = WhisperModel(
+            self.cfg.model,
+            device=self.cfg.device,
+            compute_type=self.cfg.compute_type,
+            cpu_threads=self.cfg.cpu_threads,
+        )
+        log.info("%s loaded on %s in %.1f s", self.cfg.model, self.cfg.device, time.monotonic() - started)
+
+    def transcribe(self, audio: Audio) -> list[Sentence]:
+        self.load()
+        segments, _ = self._model.transcribe(
+            audio,
+            language=self.cfg.language,
+            beam_size=self.cfg.beam_size,
+            vad_filter=self.cfg.vad_filter,
+            vad_parameters={"min_silence_duration_ms": self.cfg.vad_min_silence_ms},
+            word_timestamps=self.cfg.word_timestamps,
+            condition_on_previous_text=self.cfg.condition_on_previous_text,
+        )
+        kept: list[Sentence] = []
+        dropped: Counter[str] = Counter()
+        for segment in segments:  # a generator: the work happens here
+            sentence = Sentence(
+                text=segment.text.strip(),
+                start_s=segment.start,
+                end_s=segment.end,
+                avg_logprob=segment.avg_logprob,
+                no_speech_prob=segment.no_speech_prob,
+                words=[Word(word.word.strip(), word.start, word.end) for word in segment.words or []],
+            )
+            reason = drop_reason(sentence, self.cfg)
+            if reason:
+                dropped[reason] += 1
+            else:
+                kept.append(sentence)
+        if dropped:
+            log.info("sentences dropped: %s", dict(dropped))
+        return kept

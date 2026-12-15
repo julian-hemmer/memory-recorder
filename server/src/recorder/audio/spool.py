@@ -38,3 +38,10 @@ class Spool:
         except OSError:
             partial.unlink(missing_ok=True)
             raise
+
+    def waiting(self) -> dict[tuple[str, str], dict[int, Path]]:
+        """Files in the spool: (device, boot) -> seq -> path."""
+        files: dict[tuple[str, str], dict[int, Path]] = {}
+        for path in self.root.glob("*/*/*.chunk"):
+            files.setdefault((path.parts[-3], path.parts[-2]), {})[int(path.stem)] = path
+        return files

@@ -169,6 +169,11 @@ jobs:
           docker run -d --name server -p 8000:8000 server:ci
           for i in $(seq 1 30); do curl -sf localhost:8000/healthz && exit 0; sleep 1; done
           docker logs server; exit 1
+      - name: worker image builds and starts
+        working-directory: .
+        run: |
+          docker build -t worker:ci --target worker -f server/Dockerfile .
+          docker run --rm worker:ci python -c "import faster_whisper, recorder.worker"
 
   firmware-rs:
     needs: changes

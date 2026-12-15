@@ -1,0 +1,19 @@
+# Whisper and Ollama on an NVIDIA GPU, with RECORDER_PROFILE=home-gpu. Needs the NVIDIA Container Toolkit.
+# docker compose -f compose.yaml -f compose.gpu.yaml up --build
+x-gpu: &gpu
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: 1
+          capabilities: [gpu]
+
+services:
+  worker:
+    build:
+      args:
+        VARIANT: gpu
+    deploy: *gpu
+
+  ollama:
+    deploy: *gpu

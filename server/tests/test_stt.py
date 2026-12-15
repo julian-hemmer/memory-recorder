@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from recorder.config import SttCfg
+from recorder.pipeline.stt import Sentence, WhisperTranscriber, Word, drop_reason
+
+CFG = SttCfg(
+    max_no_speech_prob=0.6, min_avg_logprob=-1.0, hallucination_blocklist=["Merci d'avoir regardé", "Amara.org"]
+)
+
+
+def sentence(text: str = "On se voit jeudi.", logprob: float = -0.3, no_speech: float = 0.1) -> Sentence:
+    return Sentence(text, 0, 1, avg_logprob=logprob, no_speech_prob=no_speech)
+
+
+@pytest.mark.parametrize(
+    ("candidate", "reason"),
+    [
+        (sentence(), None),
+        (sentence(" "), "empty"),
+        (sentence(no_speech=0.7), "no_speech"),
+        (sentence(logprob=-1.2), "low_logprob"),
+        (sentence("MERCI D'AVOIR REGARDÉ cette vidéo !"), "blocklist"),
+        (sentence("Merci d\N{RIGHT SINGLE QUOTATION MARK}avoir regardé"), "blocklist"),
+        (sentence("Sous-titres par la communauté d'amara.org"), "blocklist"),
+        (sentence("Merci d'avoir appelé."), None),
+    ],
+)
+def test_drop_reason(candidate: Sentence, reason: str | None) -> None:
+    assert drop_reason(candidate, CFG) == reason
+
+
+class FakeModel:
+    def __init__(self) -> None:
+        self.options: dict[str, Any] = {}
+
+    def transcribe(self, audio: Any, **options: Any) -> Any:
+        self.options = options
+        word = SimpleNamespace(word=" Bonjour", start=1.0, end=1.4)
+        common = {"start": 1.0, "end": 1.4, "avg_logprob": -0.2}
+        return iter(
+            [
+                SimpleNamespace(text=" Bonjour", words=[word], no_speech_prob=0.0, **common),
+                SimpleNamespace(text=" Amara.org", words=None, no_speech_prob=0.0, **common),
+            ]
+        ), None
+
+
+def test_transcribe_uses_the_configuration_and_filters() -> None:
+    transcriber = WhisperTranscriber(CFG)
+    model = transcriber._model = FakeModel()
+    kept = transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
+    assert [(item.text, item.words) for item in kept] == [("Bonjour", [Word("Bonjour", 1.0, 1.4)])]
+    assert model.options["language"] == "fr"
+    assert model.options["vad_filter"] is True
+    assert model.options["word_timestamps"] is True
+    assert model.options["condition_on_previous_text"] is False
