@@ -2,7 +2,9 @@
 
 The session does not know what happens to a chunk: it awaits a `ChunkSink` and sends ACK only if the sink returned.
 A sink that raises stops the session without ACK, so the chunk stays on the pin and is downloaded again next time
-(#13 forwards to the server there; `relay dump` writes files).
+(`Forwarder` sends to the server there; `relay dump` writes files).
+The sink may return `PinCommands`: MUTE is sent after the ACK when the pin's state differs, SLEEP once the pin has no
+chunk left, because sleeping loses its buffer.
 
 Errors:
 - a missing frame, a bad CRC or a transfer that stalls → GET the same seq again, up to `max_attempts` times;
@@ -14,6 +16,7 @@ Errors:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -29,11 +32,14 @@ from .protocol import (
     ProtocolError,
     Response,
     Result,
+    State,
     Status,
     ack_request,
     chunk_start_epoch_ms,
     device_id,
     get_request,
+    mute_request,
+    sleep_request,
 )
 
 log = logging.getLogger(__name__)
@@ -66,7 +72,15 @@ class DownloadedChunk:
     status: Status  # the most recent Status when the chunk was received
 
 
-ChunkSink = Callable[[DownloadedChunk], Awaitable[None]]
+@dataclass(frozen=True)
+class PinCommands:
+    """What the server wants from the pin. None: nothing to ask."""
+
+    mute: bool | None = None
+    sleep_s: int | None = None
+
+
+ChunkSink = Callable[[DownloadedChunk], Awaitable[PinCommands | None]]
 
 
 def _epoch_ms() -> int:
@@ -107,6 +121,8 @@ class PinSession:
         self.status: Status | None = None
         self._status_at_ms = 0
         self._next_seq = 0
+        self._sleep_s: int | None = None  # asked by the server, sent once the pin's buffer is empty
+        self._refused: set[Opcode] = set()  # commands this pin does not accept: not sent again
         self.downloaded = 0
         self.retries = 0
 
@@ -165,12 +181,22 @@ class PinSession:
             if self.status is None:
                 await self.start()
             while stop is None or not stop.is_set():
-                downloaded = await self._download_next()
-                if downloaded is None:
+                if self._state() is State.GOING_TO_SLEEP:  # the link drops any moment now
                     await self._wait_for_status(stop)
                     continue
-                await sink(downloaded)
+                downloaded = await self._download_next()
+                if downloaded is None:
+                    if self._sleep_s is not None:
+                        await self._send_sleep(self._sleep_s)
+                    else:
+                        await self._wait_for_status(stop)
+                    continue
+                commands = await sink(downloaded)
                 await self._ack(downloaded.chunk.header.seq)
+                if commands is not None:
+                    self._sleep_s = commands.sleep_s
+                    if commands.mute is not None:
+                        await self._send_mute(commands.mute)
         finally:
             await self.close()
 
@@ -236,6 +262,29 @@ class PinSession:
             raise await self._abort(SessionError(f"ACK {seq} answered {response.result.name}"))
         self._next_seq = seq + 1
 
+    async def _send_mute(self, on: bool) -> None:
+        wanted = State.MUTED if on else State.RECORDING
+        if self._state() is not wanted and await self._command(mute_request(on)):
+            self._set_state(wanted)
+
+    async def _send_sleep(self, seconds: int) -> None:
+        self._sleep_s = None
+        if await self._command(sleep_request(seconds)):
+            log.info("%s: sleeping for %d s", self.device_id, seconds)
+            self._set_state(State.GOING_TO_SLEEP)
+
+    async def _command(self, request: bytes) -> bool:
+        """Whether the pin accepted it. A refusal must not stop the audio: it is logged, once."""
+        opcode = Opcode(request[0])
+        if opcode in self._refused:
+            return False
+        response = await self._request(request)
+        if response.result is Result.OK:
+            return True
+        self._refused.add(opcode)
+        log.warning("%s: the pin refused %s (%s)", self.device_id, opcode.name, response.result.name)
+        return False
+
     async def _request(self, request: bytes) -> Response:
         opcode = Opcode(request[0])
         self._drain_frames()
@@ -284,6 +333,15 @@ class PinSession:
         self.status = status
         self._status_at_ms = self._clock_ms()
         self._status_changed.set()
+
+    def _state(self) -> State:
+        assert self.status is not None
+        return self.status.state
+
+    def _set_state(self, state: State) -> None:
+        """Right after a command, without waiting for the pin to notify its new Status."""
+        assert self.status is not None
+        self.status = dataclasses.replace(self.status, state=state)
 
     def _boot_id(self) -> int:
         assert self.status is not None
