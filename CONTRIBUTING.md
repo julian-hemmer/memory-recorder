@@ -67,7 +67,7 @@ pre-commit install
 | Area | Tools | Commands |
 |---|---|---|
 | firmware | Docker (or ESP-IDF v6.1.1 installed locally), gcc for host tests | see [firmware/README.md](firmware/README.md) |
-| relay | [uv](https://docs.astral.sh/uv/), BlueZ (Linux) | `cd relay && uv sync && uv run pytest && uv run mypy` |
+| relay | [uv](https://docs.astral.sh/uv/), BlueZ (Linux), ffmpeg (`relay send`) | `cd relay && uv sync && uv run pytest && uv run mypy` |
 | server | uv, gcc (one test compiles the firmware encoder) | `cd server && uv sync && uv run pytest && uv run mypy` |
 
 ## What CI checks (`.github/workflows/`)
