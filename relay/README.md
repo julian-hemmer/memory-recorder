@@ -29,7 +29,8 @@ reconnection), pairing, a systemd user service.
 | `fake_pin.py` | an in-memory pin that follows the protocol, to test the relay (and the server) without hardware |
 | `ble.py` | scanning (bleak) |
 | `link.py` | `PinLink`: the GATT link to one pin, over BlueZ (`BleakPinLink`) or to the fake pin (`FakePinLink`) |
-| `session.py` | `PinSession`: GET → reassemble → hand over → ACK, with retries and the protocol version check |
+| `session.py` | `PinSession`: GET → reassemble → hand over → ACK, then MUTE / SLEEP if the server asks, with retries and the protocol version check |
+| `forward.py` | `Forwarder`: POSTs each chunk to the server's `/ingest`, with retries; tells the session when to ACK |
 | `cli.py` | the `relay` command |
 
 ## Tests
