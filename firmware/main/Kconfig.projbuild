@@ -14,6 +14,99 @@ menu "Memory recorder"
         bool "Require an encrypted (bonded) link for the GATT service"
         default y
         help
-            See docs/protocol/ble.md, "Security". Turn off only for development.
+            See docs/protocol/ble.md, "Security": only bonded centrals may use the service. Turn off only for
+            development.
+
+    config MR_BLE_PAIRING_WINDOW_S
+        int "Pairing window (s)"
+        range 10 600
+        default 120
+        help
+            New pairings are accepted only this long after power-on or after the `pair` console command.
+
+    menu "Microphone"
+
+        config MR_MIC_CLK_GPIO
+            int "PDM clock GPIO"
+            default 42
+
+        config MR_MIC_DATA_GPIO
+            int "PDM data GPIO"
+            default 41
+
+        choice MR_MIC_SLOT
+            prompt "PDM slot"
+            default MR_MIC_SLOT_LEFT
+            help
+                Which PDM clock edge the microphone answers on. If the level log says all samples are zero,
+                try the other one.
+
+            config MR_MIC_SLOT_LEFT
+                bool "left"
+            config MR_MIC_SLOT_RIGHT
+                bool "right"
+        endchoice
+
+        config MR_MIC_HPF_HZ
+            int "High-pass cut-off (Hz), 0 = off"
+            range 0 300
+            default 50
+            help
+                Removes the DC offset of the PDM-to-PCM converter and low rumble (handling, wind).
+
+        config MR_MIC_GAIN_DB
+            int "Gain at boot (dB)"
+            range 0 48
+            default 20
+            help
+                Digital gain after the high-pass, saturating. Aim for speech at arm's length peaking around
+                -20 to -6 dBFS in the level log. Can be changed at run time with the console command `gain`.
+
+        config MR_STATS_PERIOD_S
+            int "Level log period (s)"
+            range 1 3600
+            default 10
+
+    endmenu
+
+    menu "Chunks"
+
+        config MR_CHUNK_BLOCKS
+            int "IMA ADPCM blocks per chunk"
+            range 1 1000
+            default 317
+            help
+                505 samples (31.6 ms) and 256 bytes per block. 317 blocks = 10.005 s = 81152 bytes
+                (docs/protocol/ble.md, "Chunks").
+
+        config MR_CHUNK_PSRAM_RESERVE_KB
+            int "PSRAM left free by the chunk buffer (KB)"
+            range 0 4096
+            default 256
+            help
+                The chunk buffer takes the largest free PSRAM block at boot, minus this. With the default 60 s
+                USB dump ring it holds about 12 minutes; with the ring off (MR_DUMP_RING_S = 0), about 15.
+
+    endmenu
+
+    menu "USB audio dump"
+
+        config MR_DUMP_RING_S
+            int "Recent audio kept in PSRAM (s), 0 = off"
+            range 0 120
+            default 60
+            help
+                Size of the ring the console command `dump` reads (32 KB per second). It is taken from the PSRAM
+                the chunk buffer would otherwise use: set 0 once listening tests are done.
+
+        config MR_DUMP_HOLD_S
+            int "Release a dump after (s) without a read"
+            range 5 600
+            default 30
+            help
+                While a dump holds the ring, new audio is not stored. If the PC tool disappears without sending
+                `resume`, the ring records again after this delay.
+
+    endmenu
 
 endmenu
