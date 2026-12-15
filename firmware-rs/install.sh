@@ -40,16 +40,20 @@ install_system_packages() {
             if have apt-get; then
                 note "Debian/Ubuntu: build tools, ALSA headers (microphone), xz, curl"
                 sudo apt-get update -qq
-                sudo apt-get install -y build-essential pkg-config libasound2-dev xz-utils curl git ffmpeg
+                sudo apt-get install -y build-essential pkg-config libasound2-dev xz-utils curl git ffmpeg \
+                    libpixman-1-0 libgcrypt20 libsdl2-2.0-0 libslirp0
             elif have dnf; then
                 note "Fedora/RHEL"
-                sudo dnf install -y gcc gcc-c++ make pkgconf-pkg-config alsa-lib-devel xz curl git ffmpeg-free
+                sudo dnf install -y gcc gcc-c++ make pkgconf-pkg-config alsa-lib-devel xz curl git ffmpeg-free \
+                    pixman libgcrypt SDL2 libslirp
             elif have pacman; then
                 note "Arch"
-                sudo pacman -S --needed --noconfirm base-devel pkgconf alsa-lib xz curl git ffmpeg
+                sudo pacman -S --needed --noconfirm base-devel pkgconf alsa-lib xz curl git ffmpeg \
+                    pixman libgcrypt sdl2 libslirp
             elif have zypper; then
                 note "openSUSE"
-                sudo zypper install -y gcc make pkg-config alsa-devel xz curl git ffmpeg
+                sudo zypper install -y gcc make pkg-config alsa-devel xz curl git ffmpeg \
+                    libpixman-1-0 libgcrypt20 libSDL2-2_0-0 libslirp0
             else
                 warn "Unknown package manager. Install manually: a C compiler, pkg-config, ALSA development headers, xz, curl."
             fi
@@ -60,7 +64,7 @@ install_system_packages() {
                 xcode-select --install || true
                 die "Re-run ./install.sh once the command line tools are installed."
             fi
-            have brew && brew install ffmpeg >/dev/null 2>&1 || warn "Homebrew not found, skipping ffmpeg (optional)."
+            have brew && brew install ffmpeg pixman libgcrypt sdl2 libslirp >/dev/null 2>&1 || warn "Homebrew not found: install pixman, libgcrypt, sdl2 and libslirp yourself (QEMU needs them)."
             ;;
         *) die "Unsupported OS $(uname -s). On Windows, use WSL2 with Ubuntu." ;;
     esac
