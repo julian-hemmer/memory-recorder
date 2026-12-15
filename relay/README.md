@@ -11,11 +11,15 @@ Needs Linux with BlueZ and a Bluetooth adapter, and [uv](https://docs.astral.sh/
 
 ```bash
 uv sync
-uv run relay scan            # list nearby pins (by service UUID)
+uv run relay scan                         # list nearby pins (by service UUID)
+uv run relay -v dump ADDRESS chunks/ --count 3   # download 3 chunks into files, ACK each once written
 ```
 
-Coming next (see the issues labelled `area:relay`): `relay run` (download + forward + ACK, reconnection),
-pairing, a systemd user service.
+`dump` needs a pin that is already bonded to this PC (see the firmware README, "Pairing"). Its files are the chunk
+stream of [the BLE protocol](../docs/protocol/ble.md#chunks): 32-byte header, then payload.
+
+Coming next (see the issues labelled `area:relay`): `relay run` (download + forward to the server + ACK,
+reconnection), pairing, a systemd user service.
 
 ## Layout
 
@@ -23,7 +27,9 @@ pairing, a systemd user service.
 |---|---|
 | `protocol.py` | encoding and decoding of everything in `docs/protocol/ble.md`; the reference implementation |
 | `fake_pin.py` | an in-memory pin that follows the protocol, to test the relay (and the server) without hardware |
-| `ble.py` | bleak (BlueZ) transport |
+| `ble.py` | scanning (bleak) |
+| `link.py` | `PinLink`: the GATT link to one pin, over BlueZ (`BleakPinLink`) or to the fake pin (`FakePinLink`) |
+| `session.py` | `PinSession`: GET → reassemble → hand over → ACK, with retries and the protocol version check |
 | `cli.py` | the `relay` command |
 
 ## Tests
