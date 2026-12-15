@@ -7,7 +7,7 @@
 | SoC | ESP32-S3R8: dual-core Xtensa LX7 up to 240 MHz, Wi-Fi + BLE 5, **8 MB octal PSRAM** |
 | Flash | 8 MB (QIO) |
 | Microphone | PDM microphone on the Sense expansion board: **CLK GPIO42, DATA GPIO41**, read with I2S0 (the only S3 port that converts PDM to PCM) |
-| User LED | GPIO21, active low (to confirm at bring-up) |
+| User LED | GPIO21, active low |
 | microSD slot | on the Sense board, SPI: SCK GPIO7, MISO GPIO8, MOSI GPIO9, **CS GPIO21 = the user LED pin**: using the SD card means giving up the LED (to confirm) |
 | Camera | OV2640/OV3660 on the Sense board: **ribbon unplugged** (not used, saves power). The Sense board itself stays on: the microphone is on it |
 | Antenna | **External only**: the U.FL antenna shipped with the board must be clipped on, otherwise BLE reaches a few centimetres |
@@ -17,7 +17,7 @@
 ## Current setup (December 2026)
 
 - Powered by USB-C only, the battery is not soldered yet.
-- Bring-up checked on 2026-12-14 (#1): boot log, 8 MB PSRAM, BLE advertising seen by `relay scan` at −29 dBm.
+- Bring-up checked on 2026-12-14 (#1): boot log, 8 MB PSRAM, LED polarity, BLE advertising seen by `relay scan` at −29 dBm.
 - Camera ribbon unplugged, Sense board attached.
 
 ## To do once the battery is soldered
