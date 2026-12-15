@@ -23,6 +23,7 @@ jobs:
       pull-requests: read  # paths-filter lists the PR's files through the API
     outputs:
       firmware: ${{ steps.filter.outputs.firmware }}
+      firmware_rs: ${{ steps.filter.outputs.firmware_rs }}
       relay: ${{ steps.filter.outputs.relay }}
       server: ${{ steps.filter.outputs.server }}
     steps:
@@ -33,6 +34,11 @@ jobs:
           filters: |
             firmware:
               - 'firmware/**'
+              - '.github/workflows/ci.yml'
+            firmware_rs:
+              - 'firmware-rs/**'
+              - 'firmware/components/adpcm/**'
+              - 'firmware/test_host/encode_stdin.c'
               - '.github/workflows/ci.yml'
             relay:
               - 'relay/**'
@@ -163,10 +169,41 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:8000/healthz && exit 0; sleep 1; done
           docker logs server; exit 1
 
+  firmware-rs:
+    needs: changes
+    if: needs.changes.outputs.firmware_rs == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware-rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config ffmpeg
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --all --check
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo +stable test --workspace --locked
+
+  firmware-rs-emulator:
+    needs: changes
+    if: needs.changes.outputs.firmware_rs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: firmware-rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./install.sh
+      - run: make test
+
   # The single required check: green when every job that had to run passed.
   ci-ok:
     if: always()
-    needs: [changes, pre-commit, secrets, firmware-build, firmware-host-tests, relay, server]
+    needs: [changes, pre-commit, secrets, firmware-build, firmware-host-tests, firmware-rs, firmware-rs-emulator, relay, server]
     runs-on: ubuntu-latest
     steps:
       - name: all required jobs passed
