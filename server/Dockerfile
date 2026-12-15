@@ -14,6 +14,8 @@ FROM python:3.12-slim-bookworm
 RUN useradd --create-home --uid 1000 recorder
 COPY --from=build /app/.venv /app/.venv
 COPY server/config /app/server/config
+COPY server/alembic.ini /app/server/alembic.ini
+COPY server/migrations /app/server/migrations
 COPY web /app/web
 ENV PATH=/app/.venv/bin:$PATH \
     RECORDER_CONFIG_DIR=/app/server/config \

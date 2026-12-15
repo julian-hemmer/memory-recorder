@@ -6,7 +6,8 @@ recognises speakers, summarises conversations and serves the web UI (`../web`). 
 
 ## Develop
 
-Needs [uv](https://docs.astral.sh/uv/) and gcc (one test compiles the firmware's ADPCM encoder).
+Needs [uv](https://docs.astral.sh/uv/), gcc (one test compiles the firmware's ADPCM encoder) and Docker (the database
+tests start a throwaway PostgreSQL; set `TEST_DATABASE_URL` to use your own instead).
 
 ```bash
 uv sync
@@ -23,11 +24,20 @@ Every tunable is in [`config/base.yaml`](config/base.yaml). Machine profiles in 
 (`RECORDER_PROFILE=laptop-cpu` or `home-gpu`), and `RECORDER__SECTION__KEY=value` environment variables override
 both. Secrets (`DATABASE_URL`, `RELAY_TOKENS`) only come from the environment.
 
+## Database
+
+PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv run alembic upgrade head` (it reads
+`DATABASE_URL`). Schema, conventions, deletion rules, search indexes and the migration workflow are in
+[docs/database.md](../docs/database.md).
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `src/recorder/config.py` | configuration loader (base → profile → environment) |
+| `src/recorder/db/` | SQLAlchemy models (`models/`), engine and session helpers |
+| `migrations/`, `alembic.ini` | Alembic environment and versions |
 | `src/recorder/api/` | FastAPI app: web UI, `/healthz`, next `/ingest` |
 | `src/recorder/audio/codecs.py` | in-memory decoders (`pcm_s16le`, `ima_adpcm_256`) |
 | `tests/` | unit tests; `test_firmware_adpcm.py` checks the C encoder against the Python decoder bit for bit |
+| `tests/db/` | migration, constraint, deletion, search and queue tests against a real PostgreSQL |
