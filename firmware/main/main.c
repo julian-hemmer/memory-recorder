@@ -1,15 +1,19 @@
-// Memory recorder pin: bring-up skeleton.
-// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md) and blinks the LED.
-// Capture, buffer and the GATT service come next (see docs/ROADMAP.md).
+// Memory recorder pin.
+// Logs the chip and PSRAM, starts BLE advertising (docs/protocol/ble.md), captures the microphone into ADPCM chunks
+// and a ring of recent audio that the USB console can dump, and blinks the LED. Chunks, buffer and GATT come next
+// (docs/ROADMAP.md).
 #include <inttypes.h>
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "esp_psram.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mr_ble.h"
+#include "mr_capture.h"
+#include "mr_console.h"
 #include "mr_led.h"
 
 static const char *TAG = "main";
@@ -31,11 +35,19 @@ void app_main(void) {
     configure_power();
     mr_led_init();
     ESP_ERROR_CHECK(mr_ble_start());
+    // after BLE start: with the radio on, esp_random() is a true random number
+    uint32_t boot_id = esp_random();
+    mr_ble_set_boot_id(boot_id);
+    mr_capture_set_chunk_listener(mr_ble_chunk_stored);
+    ESP_ERROR_CHECK(mr_capture_start(boot_id));
+    ESP_ERROR_CHECK(mr_console_start());
 
     for (;;) {
+        // a slow blink while recording, a fast one while the pairing window is open
+        bool pairing = mr_ble_pairing_window_left_s() > 0;
         mr_led_set(true);
         vTaskDelay(pdMS_TO_TICKS(50));
         mr_led_set(false);
-        vTaskDelay(pdMS_TO_TICKS(1950));
+        vTaskDelay(pdMS_TO_TICKS(pairing ? 200 : 1950));
     }
 }

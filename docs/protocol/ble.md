@@ -98,7 +98,7 @@ A request is `u8 opcode` + parameters. Every request gets exactly one response o
 
 | Opcode | Request params | Response params | Effect |
 |---|---|---|---|
-| `0x10 GET` | `u32 from_seq` | `u32 seq`, `u32 n_frames` | Sends the oldest buffered chunk with `seq ≥ from_seq` on Data, after the response. `NOT_FOUND` if none. |
+| `0x10 GET` | `u32 from_seq` | `u32 seq`, `u32 n_frames` | Sends the oldest buffered chunk with `seq ≥ from_seq` on Data, after the response. `NOT_FOUND` if none, `BAD_REQUEST` if the negotiated MTU is below 64. |
 | `0x11 ACK` | `u32 seq` | none | Frees that chunk. `NOT_FOUND` if it is not in the buffer (already freed: harmless). |
 | `0x20 MUTE` | `u8 on` | none | 1: stop capture (microphone off, chunk in progress closed). 0: resume. |
 | `0x21 SLEEP` | `u32 seconds` | none | Deep sleep for that long after the response is sent (1 … 86400). The buffer is lost: ACK everything first. |

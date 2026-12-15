@@ -1,5 +1,8 @@
-// BLE peripheral: advertising and (next) the GATT service of docs/protocol/ble.md.
+// BLE peripheral: advertising and the GATT service of docs/protocol/ble.md (Control, Data, Status).
 #pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "esp_err.h"
 
 // 128-bit UUIDs in little-endian byte order (as NimBLE's BLE_UUID128_INIT expects).
@@ -13,5 +16,21 @@
 #define MR_UUID_DATA 0x0003
 #define MR_UUID_STATUS 0x0004
 
-// Initialises NVS, the controller and NimBLE, then advertises as MemRec-XXXX.
+// Initialises NVS, the controller and NimBLE, registers the GATT service, then advertises as MemRec-XXXX.
 esp_err_t mr_ble_start(void);
+
+// The boot_id reported in Status (the same one the chunks carry).
+void mr_ble_set_boot_id(uint32_t boot_id);
+
+// Called by the capture after each stored chunk: Status is notified when the buffer was empty before.
+void mr_ble_chunk_stored(bool buffer_was_empty);
+
+// Pairing window (docs/protocol/ble.md, "Security"): opened for CONFIG_MR_BLE_PAIRING_WINDOW_S at boot and by the
+// `pair` console command; closed early by a successful new pairing.
+void mr_ble_open_pairing_window(void);
+uint32_t mr_ble_pairing_window_left_s(void);  // 0 when closed
+
+// Bonded centrals (identity addresses), stored in NVS. Returns how many, writes up to max of them.
+int mr_ble_bonded_peers(uint8_t (*addrs)[6], int max);
+// Forgets every bond and drops the current connection.
+esp_err_t mr_ble_clear_bonds(void);
