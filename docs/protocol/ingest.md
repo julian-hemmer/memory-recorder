@@ -29,7 +29,8 @@ Optional pin telemetry, copied from the latest Status: `X-Battery-Mv`, `X-Droppe
 - `ima_adpcm_256`: WAV-compatible IMA ADPCM (the Microsoft "IMA ADPCM" block layout), mono, 256-byte blocks:
   `int16 first sample, u8 step index (0–88), u8 0`, then 252 bytes = 504 4-bit codes, low nibble first,
   so 505 samples per block. The body length must be a multiple of 256. Each block restarts the predictor, so a
-  corrupted block does not spread. 10 s ≈ 317 blocks ≈ 81 KB.
+  corrupted block does not spread. 10 s ≈ 317 blocks ≈ 81 KB. A chunk closed early has its last block padded with
+  zeros: `X-Samples` does not count the padding, so it may be up to 504 below 505 × the number of blocks.
 
   The encoder is `firmware/components/adpcm`; the decoder is `server/src/recorder/audio/codecs.py`. A server test
   compiles the C encoder and checks that both match bit for bit.

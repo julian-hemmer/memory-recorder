@@ -32,6 +32,7 @@ class IngestCfg(_Cfg):
     max_chunk_bytes: int = 4_000_000
     spool_dir: str = "/spool"
     spool_max_bytes: int = 400_000_000
+    retry_after_s: int = 30
     sample_rate: int = 16_000
 
 

@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Computed,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
@@ -32,6 +34,27 @@ if TYPE_CHECKING:
     from .devices import Recording
     from .search import TextEmbedding
     from .voices import Voice
+
+
+class Chunk(CreatedAtMixin, Base):
+    """A chunk received by /ingest. The row outlives the audio in the spool, so late retries are still recognised."""
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        CheckConstraint("seq >= 0", name="seq_non_negative"),
+        CheckConstraint("sample_rate > 0", name="sample_rate_positive"),
+        CheckConstraint("n_samples > 0", name="n_samples_positive"),
+    )
+
+    recording_id: Mapped[int] = mapped_column(ForeignKey("recordings.id", ondelete="CASCADE"), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    starts_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ)
+    codec: Mapped[str] = mapped_column(Text)
+    sample_rate: Mapped[int] = mapped_column(Integer)
+    n_samples: Mapped[int] = mapped_column(Integer)
+    gap_before: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+    recording: Mapped[Recording] = relationship(back_populates="chunks")
 
 
 class WindowStatus(StrEnum):

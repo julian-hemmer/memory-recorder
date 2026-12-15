@@ -9,6 +9,7 @@ Audio never reaches the database: only transcripts, summaries, events, voice emb
 ```mermaid
 erDiagram
     devices ||--o{ recordings : "one per boot"
+    recordings ||--o{ chunks : "received audio"
     recordings ||--o{ windows : "transcription units"
     recordings ||--o{ segments : "conversations"
     windows ||--o{ utterances : ""
@@ -27,6 +28,7 @@ erDiagram
 |---|---|
 | `devices` | one row per pin (`pin-a1b2c3`): relay, firmware, last telemetry, mute and sleep state |
 | `recordings` | one per device boot (`boot_id`), with the timezone used to resolve relative dates |
+| `chunks` | one row per chunk accepted by `/ingest` (start time, codec, samples), never the audio; kept after transcription so that retries are recognised |
 | `windows` | a few minutes of chunks put together for Whisper; doubles as the work queue |
 | `utterances` | transcribed speech with word timestamps, diarisation slot, optional voice and conversation |
 | `segments` | conversations: time range, summary, key facts |
@@ -50,7 +52,7 @@ erDiagram
 
 | Delete | What follows |
 |---|---|
-| a device or a recording | its windows, conversations, utterances, events, embeddings, name evidence |
+| a device or a recording | its chunks, windows, conversations, utterances, events, embeddings, name evidence |
 | a conversation (or a time range of them) | its utterances, events, text embeddings, name evidence; the windows stay |
 | a voice | its embeddings and name evidence; utterances stay with `voice_id` set to null |
 | an utterance | embeddings and evidence that pointed at it keep existing, with the link set to null |

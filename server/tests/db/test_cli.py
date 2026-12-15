@@ -55,7 +55,7 @@ def test_command_line_downgrade_removes_every_table(blank_database_url: URL) -> 
 def test_command_line_current_reports_the_head_revision(blank_database_url: URL) -> None:
     assert alembic(blank_database_url, "upgrade", "head").returncode == 0
     result = alembic(blank_database_url, "current")
-    assert "0001" in result.stderr + result.stdout
+    assert "(head)" in result.stdout
 
 
 def test_offline_mode_renders_sql_without_a_database(blank_database_url: URL) -> None:
