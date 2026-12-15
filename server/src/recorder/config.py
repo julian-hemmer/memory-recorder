@@ -36,6 +36,16 @@ class IngestCfg(_Cfg):
     sample_rate: int = 16_000
 
 
+class WindowCfg(_Cfg):
+    length_s: float = 300
+    max_gap_s: float = 30
+    idle_flush_s: float = 120
+    max_attempts: int = 3
+    retry_delay_s: float = 60
+    lease_s: float = 900
+    poll_s: float = 2
+
+
 class SttCfg(_Cfg):
     model: str = "large-v3-turbo"
     device: Literal["cpu", "cuda", "auto"] = "cpu"
@@ -44,7 +54,9 @@ class SttCfg(_Cfg):
     beam_size: int = 1
     language: str | None = "fr"
     vad_filter: bool = True
+    vad_min_silence_ms: int = 500
     word_timestamps: bool = True
+    condition_on_previous_text: bool = False
     max_no_speech_prob: float = 0.6
     min_avg_logprob: float = -1.0
     hallucination_blocklist: list[str] = Field(default_factory=list)
@@ -87,6 +99,7 @@ class Settings(_Cfg):
     profile: str = ""
     app: AppCfg = AppCfg()
     ingest: IngestCfg = IngestCfg()
+    window: WindowCfg = WindowCfg()
     stt: SttCfg = SttCfg()
     diarization: DiarizationCfg = DiarizationCfg()
     speakers: SpeakersCfg = SpeakersCfg()

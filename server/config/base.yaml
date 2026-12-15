@@ -11,7 +11,16 @@ ingest:
   retry_after_s: 30
   sample_rate: 16000
 
-stt:
+window:                        # chunks are put together into windows for Whisper
+  length_s: 300
+  max_gap_s: 30                # a longer gap between two chunks closes the window
+  idle_flush_s: 120            # a shorter window is closed when nothing arrived for this long
+  max_attempts: 3              # then the window is marked failed and its audio deleted
+  retry_delay_s: 60
+  lease_s: 900                 # must exceed the time to transcribe a window; a crashed worker's window waits for it
+  poll_s: 2
+
+stt:                           # faster-whisper
   model: large-v3-turbo
   device: cpu
   compute_type: int8
@@ -19,7 +28,9 @@ stt:
   beam_size: 1
   language: fr
   vad_filter: true
+  vad_min_silence_ms: 500
   word_timestamps: true
+  condition_on_previous_text: false   # avoids repetition loops
   max_no_speech_prob: 0.6
   min_avg_logprob: -1.0
   # French Whisper hallucinations on noise (seen in the proof of concept)

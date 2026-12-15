@@ -18,6 +18,13 @@ uv run uvicorn recorder.api.main:app --reload     # http://localhost:8000
 
 Or the whole stack with Docker from the repository root: `cp .env.example .env`, edit it, `docker compose up --build`.
 
+The transcription worker is a second process, with its own dependencies. Both must see the same spool:
+
+```bash
+export RECORDER__INGEST__SPOOL_DIR=/dev/shm/recorder-spool     # RAM, never a directory on a disk
+uv run --extra worker python -m recorder.worker                # downloads the Whisper model the first time
+```
+
 To send it audio without a pin, use [`relay send`](../relay/README.md#send-an-audio-file-without-a-pin).
 
 ## Configuration
@@ -41,6 +48,10 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `migrations/`, `alembic.ini` | Alembic environment and versions |
 | `src/recorder/api/` | FastAPI app: web UI, `/healthz`, `/ingest` |
 | `src/recorder/ingest.py` | stores a chunk: device state, deduplication, spool |
+| `src/recorder/worker.py` | the worker process: `python -m recorder.worker` |
+| `src/recorder/pipeline/transcription.py` | windows from the spool to utterances: plan, claim, transcribe, retry, delete the audio |
+| `src/recorder/pipeline/stt.py` | faster-whisper and the hallucination filters |
+| `src/recorder/audio/windows.py` | groups chunks into windows; maps audio offsets to real time |
 | `src/recorder/audio/codecs.py` | in-memory decoders (`pcm_s16le`, `ima_adpcm_256`) |
 | `src/recorder/audio/spool.py` | RAM-only spool, one file per chunk |
 | `tests/` | unit tests; `test_firmware_adpcm.py` checks the C encoder against the Python decoder bit for bit |

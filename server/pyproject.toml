@@ -18,6 +18,11 @@ dependencies = [
     "uvicorn[standard]>=0.34",
 ]
 
+[project.optional-dependencies]
+worker = ["faster-whisper>=1.2.1"]
+# CUDA libraries loaded by CTranslate2 (faster-whisper) on an NVIDIA GPU
+gpu = ["nvidia-cublas-cu12>=12.9", "nvidia-cudnn-cu12>=9.29,<10"]
+
 [dependency-groups]
 dev = [
     "httpx2>=2.18",
@@ -52,5 +57,5 @@ files = ["src", "tests", "migrations"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pytest_alembic.*", "testcontainers.*", "docker.*"]
+module = ["pytest_alembic.*", "testcontainers.*", "docker.*", "faster_whisper.*"]
 ignore_missing_imports = true
