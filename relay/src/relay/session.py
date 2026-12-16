@@ -10,7 +10,7 @@ Errors:
 - a missing frame, a bad CRC or a transfer that stalls → GET the same seq again, up to `max_attempts` times;
 - NOT_FOUND → nothing to download: wait for a Status notification (the pin sends one at least every 60 s);
 - an unknown `protocol_version` → disconnect and raise `UnsupportedProtocol`;
-- the link drops → `PinDisconnected` (reconnecting is the caller's job, #14).
+- the link drops → `PinDisconnected` (reconnecting is the caller's job: relay/run.py).
 """
 
 from __future__ import annotations
@@ -105,6 +105,7 @@ class PinSession:
         busy_retry_s: float = 0.5,
         max_attempts: int = 5,
         clock_ms: Callable[[], int] = _epoch_ms,
+        on_change: Callable[[], None] = lambda: None,
     ) -> None:
         self.link = link
         self.device_id = device_id(link.address)
@@ -114,12 +115,13 @@ class PinSession:
         self.busy_retry_s = busy_retry_s
         self.max_attempts = max_attempts
         self._clock_ms = clock_ms
+        self._on_change = on_change  # called when `status` or `error` changes
         self._responses: asyncio.Queue[Response | _Disconnected] = asyncio.Queue()
         self._frames: asyncio.Queue[bytes | _Disconnected] = asyncio.Queue()
         self._status_changed = asyncio.Event()
-        self._error: SessionError | None = None
+        self.error: SessionError | None = None
         self.status: Status | None = None
-        self._status_at_ms = 0
+        self.status_at_ms = 0
         self._next_seq = 0
         self._sleep_s: int | None = None  # asked by the server, sent once the pin's buffer is empty
         self._refused: set[Opcode] = set()  # commands this pin does not accept: not sent again
@@ -146,7 +148,7 @@ class PinSession:
             log.warning("%s: ignored Status notification: %s", self.device_id, exc)
 
     def on_disconnect(self) -> None:
-        self._fail(PinDisconnected(f"{self.device_id} disconnected"))
+        self._fail(PinDisconnected("the pin disconnected"))
 
     # -- session ------------------------------------------------------------------------------------------------
 
@@ -232,11 +234,11 @@ class PinSession:
                 raise await self._abort(
                     SessionError(f"chunk {got_seq} is from boot {chunk.header.boot_id:08x}, not the current boot")
                 )
-            if got_seq != seq:
+            if got_seq != seq and self.downloaded:  # the first GET of a session asks for the oldest chunk, from 0
                 log.warning("%s: chunks %d…%d are gone (buffer overflow)", self.device_id, seq, got_seq - 1)
             self.downloaded += 1
             assert self.status is not None
-            start = chunk_start_epoch_ms(chunk.header.start_uptime_ms, self.status, self._status_at_ms)
+            start = chunk_start_epoch_ms(chunk.header.start_uptime_ms, self.status, self.status_at_ms)
             return DownloadedChunk(chunk, self.device_id, start, self.status)
         raise await self._abort(SessionError(f"GET {seq} failed {self.max_attempts} times"))
 
@@ -313,12 +315,12 @@ class PinSession:
         finally:
             for waiter in waiters:
                 waiter.cancel()
-        if self._error is not None:
+        if self.error is not None:
             raise self._raise_error()
 
     async def _sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
-        if self._error is not None:
+        if self.error is not None:
             raise self._raise_error()
 
     # -- state --------------------------------------------------------------------------------------------------
@@ -331,8 +333,9 @@ class PinSession:
             log.warning("%s: the pin restarted (boot %08x), seq starts again from 0", self.device_id, status.boot_id)
             self._next_seq = 0
         self.status = status
-        self._status_at_ms = self._clock_ms()
+        self.status_at_ms = self._clock_ms()
         self._status_changed.set()
+        self._on_change()
 
     def _state(self) -> State:
         assert self.status is not None
@@ -342,21 +345,23 @@ class PinSession:
         """Right after a command, without waiting for the pin to notify its new Status."""
         assert self.status is not None
         self.status = dataclasses.replace(self.status, state=state)
+        self._on_change()
 
     def _boot_id(self) -> int:
         assert self.status is not None
         return self.status.boot_id
 
     def _fail(self, error: SessionError) -> None:
-        if self._error is None:
-            self._error = error
+        if self.error is None:
+            self.error = error
+            self._on_change()
         self._responses.put_nowait(_DISCONNECTED)
         self._frames.put_nowait(_DISCONNECTED)
         self._status_changed.set()
 
     def _raise_error(self) -> SessionError:
-        assert self._error is not None
-        return self._error
+        assert self.error is not None
+        return self.error
 
     async def _abort(self, error: SessionError) -> SessionError:
         self._fail(error)
@@ -371,11 +376,11 @@ class PinSession:
                 return
 
     async def _link_call(self, call: Callable[[], Awaitable[None]]) -> None:
-        if self._error is not None:
+        if self.error is not None:
             raise self._raise_error()
         try:
             await call()
         except Exception as exc:
-            if self._error is not None:
+            if self.error is not None:
                 raise self._raise_error() from exc
-            raise await self._abort(PinDisconnected(f"{self.device_id}: {exc}")) from exc
+            raise await self._abort(PinDisconnected(f"the link failed: {exc}")) from exc

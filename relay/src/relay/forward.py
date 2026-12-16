@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 import httpx
 
@@ -68,6 +69,7 @@ class Forwarder:
         first_backoff_s: float = 1.0,
         max_backoff_s: float = 60.0,
         max_retry_after_s: float = 600.0,
+        on_retry: Callable[[str], None] = lambda _: None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._client = client
@@ -77,6 +79,7 @@ class Forwarder:
         self._first_backoff_s = first_backoff_s
         self._max_backoff_s = max_backoff_s
         self._max_retry_after_s = max_retry_after_s
+        self._on_retry = on_retry  # called with the reason, before each wait
         self._sleep = sleep
 
     async def __call__(self, item: DownloadedChunk) -> PinCommands | None:
@@ -92,7 +95,12 @@ class Forwarder:
             chunk, relay_id=self._relay_id, device_id=device_id, start_epoch_ms=start_epoch_ms, status=status
         )
         headers["Authorization"] = f"Bearer {self._token}"
-        name = f"{device_id} boot {chunk.header.boot_id:08x} seq {chunk.header.seq}"
+        header = chunk.header
+        when = datetime.fromtimestamp(start_epoch_ms / 1000)
+        name = (
+            f"{device_id} boot {header.boot_id:08x} seq {header.seq} "
+            f"({when:%Y-%m-%d %H:%M:%S}, {header.n_samples / header.sample_rate:.1f} s)"
+        )
         backoff_s = self._first_backoff_s
         while True:
             try:
@@ -103,6 +111,7 @@ class Forwarder:
                     delay_s = backoff_s
                     backoff_s = min(backoff_s * 2, self._max_backoff_s)
                 log.warning("%s: %s, retrying in %g s", name, retry, delay_s)
+                self._on_retry(str(retry))
             await self._sleep(delay_s)
 
     async def _post(self, name: str, headers: dict[str, str], payload: bytes) -> PinCommands | None:
