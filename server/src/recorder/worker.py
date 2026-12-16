@@ -1,15 +1,18 @@
-"""The worker process: `python -m recorder.worker`. Transcribes what /ingest receives."""
+"""The worker process: `python -m recorder.worker`. Turns what /ingest receives into transcribed conversations."""
 
 from __future__ import annotations
 
 import logging
 import signal
 import threading
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 from .audio.spool import Spool
 from .config import get_settings
 from .db import create_db_engine, create_session_factory
+from .pipeline.conversations import ConversationStage
 from .pipeline.stt import WhisperTranscriber
 from .pipeline.transcription import TranscriptionStage, describe
 
@@ -18,16 +21,25 @@ log = logging.getLogger(__name__)
 ERROR_PAUSE_S = 10
 
 
-def run(stage: TranscriptionStage, stop: threading.Event, poll_s: float, error_pause_s: float = ERROR_PAUSE_S) -> None:
-    """Work until asked to stop, whatever happens to the database or the model download."""
+class Stage(Protocol):
+    def step(self) -> bool:
+        """Do one unit of work. False when there is nothing to do."""
+
+
+def run(stages: Sequence[Stage], stop: threading.Event, poll_s: float, error_pause_s: float = ERROR_PAUSE_S) -> None:
+    """Work until asked to stop, whatever happens to the database or the model download.
+
+    A stage that fails does not keep the others from working: audio must not pile up in the spool.
+    """
     while not stop.is_set():
-        try:
-            stage.stt.load()  # before claiming: a failed download must not use up a window's attempts
-            pause_s = 0 if stage.step() else poll_s
-        except Exception as error:
-            log.error("%s", describe(error))
-            pause_s = error_pause_s
-        stop.wait(pause_s)
+        worked = failed = False
+        for stage in stages:
+            try:
+                worked |= stage.step()
+            except Exception as error:
+                log.error("%s", describe(error))
+                failed = True
+        stop.wait(error_pause_s if failed else 0 if worked else poll_s)
 
 
 def main() -> None:
@@ -38,14 +50,15 @@ def main() -> None:
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stop.set())  # finishes the current window first
     engine = create_db_engine(settings.secrets.database_url)
-    stage = TranscriptionStage(
-        create_session_factory(engine),
+    sessions = create_session_factory(engine)
+    transcription = TranscriptionStage(
+        sessions,
         Spool(Path(settings.ingest.spool_dir)),
         WhisperTranscriber(settings.stt),
         settings.window,
     )
     log.info("worker started (profile %s)", settings.profile or "default")
-    run(stage, stop, settings.window.poll_s)
+    run([transcription, ConversationStage(sessions, settings.conversation)], stop, settings.window.poll_s)
     engine.dispose()
 
 

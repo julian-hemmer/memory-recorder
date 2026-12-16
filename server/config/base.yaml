@@ -39,6 +39,12 @@ stt:                           # faster-whisper
     - "Merci d'avoir regardé"
     - "Amara.org"
 
+conversation:                  # utterances are put together into conversations
+  gap_s: 120                   # a longer silence ends the conversation...
+  min_s: 30                    # ...but one that is still shorter than this
+  short_gap_s: 300             # only ends after this much silence
+  max_s: 1800                  # a longer conversation continues in a new one, so that the LLM can read it whole
+
 diarization:
   enabled: true
   pipeline: pyannote/speaker-diarization-community-1

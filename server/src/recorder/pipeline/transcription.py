@@ -97,6 +97,7 @@ class TranscriptionStage:
 
     def step(self) -> bool:
         """Transcribe one window. False when there is nothing to do."""
+        self.stt.load()  # before claiming: a failed download must not use up a window's attempts
         self.plan()
         claim = self.claim()
         if claim is None:

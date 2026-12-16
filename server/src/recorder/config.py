@@ -62,6 +62,13 @@ class SttCfg(_Cfg):
     hallucination_blocklist: list[str] = Field(default_factory=list)
 
 
+class ConversationCfg(_Cfg):
+    gap_s: float = 120
+    min_s: float = 30
+    short_gap_s: float = 300
+    max_s: float = 1800
+
+
 class DiarizationCfg(_Cfg):
     enabled: bool = True
     pipeline: str = "pyannote/speaker-diarization-community-1"
@@ -101,6 +108,7 @@ class Settings(_Cfg):
     ingest: IngestCfg = IngestCfg()
     window: WindowCfg = WindowCfg()
     stt: SttCfg = SttCfg()
+    conversation: ConversationCfg = ConversationCfg()
     diarization: DiarizationCfg = DiarizationCfg()
     speakers: SpeakersCfg = SpeakersCfg()
     llm: LlmCfg = LlmCfg()
