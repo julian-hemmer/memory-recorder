@@ -19,9 +19,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-worker = ["faster-whisper>=1.2.1"]
-# CUDA libraries loaded by CTranslate2 (faster-whisper) on an NVIDIA GPU
-gpu = ["nvidia-cublas-cu12>=12.9", "nvidia-cudnn-cu12>=9.29,<10"]
+# The worker also needs `cpu` or `gpu`, which choose the PyTorch build (the CUDA one weighs several GB)
+worker = ["faster-whisper>=1.2.1", "pyannote-audio>=4.0.4"]
+cpu = ["torch>=2.8", "torchaudio>=2.8"]
+# The nvidia packages are loaded by CTranslate2 (faster-whisper)
+gpu = ["nvidia-cublas-cu12>=12.9", "nvidia-cudnn-cu12>=9.10,<10", "torch>=2.8", "torchaudio>=2.8"]
 
 [dependency-groups]
 dev = [
@@ -32,6 +34,24 @@ dev = [
     "testcontainers[postgres]>=4.15.0",
     "types-pyyaml>=6.0",
 ]
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-cu129", extra = "gpu" }]
+torchaudio = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-cu129", extra = "gpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# CUDA 12, like CTranslate2
+[[tool.uv.index]]
+name = "pytorch-cu129"
+url = "https://download.pytorch.org/whl/cu129"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
@@ -57,5 +77,5 @@ files = ["src", "tests", "migrations"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pytest_alembic.*", "testcontainers.*", "docker.*", "faster_whisper.*"]
+module = ["pytest_alembic.*", "testcontainers.*", "docker.*", "faster_whisper.*", "huggingface_hub.*", "pyannote.*", "torch.*"]
 ignore_missing_imports = true

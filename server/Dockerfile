@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f server/Dockerfile .
-# Targets: `server` (default: web UI and /ingest) and `worker` (Whisper). VARIANT=gpu adds the CUDA libraries.
+# Targets: `server` (default: web UI and /ingest) and `worker` (Whisper, pyannote). VARIANT=gpu: with CUDA.
 # All stages use the same Python image: the virtualenvs built in the first ones run in the others.
 # Upgrading Python is a deliberate change (every FROM python line + requires-python), not a Dependabot bump.
 FROM python:3.12-slim-bookworm AS build
@@ -13,7 +13,7 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM build AS build-worker
 ARG VARIANT=cpu
-RUN uv sync --locked --no-dev --no-editable --extra worker $([ "$VARIANT" = gpu ] && echo "--extra gpu")
+RUN uv sync --locked --no-dev --no-editable --extra worker --extra "$VARIANT"
 
 FROM python:3.12-slim-bookworm AS worker
 # /models keeps the downloaded models; created here so that the volume belongs to the user

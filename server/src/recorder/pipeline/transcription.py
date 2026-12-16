@@ -1,4 +1,4 @@
-"""From spooled chunks to utterances: plan windows, claim one, transcribe it, delete its audio.
+"""From spooled chunks to utterances: plan windows, claim one, transcribe it, find who speaks, delete its audio.
 
 `windows` is the work queue (docs/database.md). Logs and `last_error` never contain what was said.
 """
@@ -23,6 +23,7 @@ from ..audio.spool import Spool
 from ..audio.windows import OffsetMap, chunk_end, plan_windows
 from ..config import WindowCfg
 from ..db.models import Chunk, Recording, Utterance, Window, WindowStatus
+from .diarization import Diarizer, assign_speakers
 from .stt import Audio, Sentence, SpeechToText
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ def to_utterance(window_id: int, sentence: Sentence, times: OffsetMap) -> Uttera
 
     return Utterance(
         window_id=window_id,
+        speaker_slot=sentence.slot,
         starts_at=starts_at,
         # The relay's clock can step back between two chunks.
         ends_at=max(starts_at, times.end(sentence.end_s)),
@@ -89,11 +91,19 @@ def to_utterance(window_id: int, sentence: Sentence, times: OffsetMap) -> Uttera
 
 
 class TranscriptionStage:
-    def __init__(self, sessions: sessionmaker[Session], spool: Spool, stt: SpeechToText, cfg: WindowCfg) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        spool: Spool,
+        stt: SpeechToText,
+        cfg: WindowCfg,
+        diarizer: Diarizer | None = None,
+    ) -> None:
         self.sessions = sessions
         self.spool = spool
         self.stt = stt
         self.cfg = cfg
+        self.diarizer = diarizer
 
     def step(self) -> bool:
         """Transcribe one window. False when there is nothing to do."""
@@ -175,7 +185,7 @@ class TranscriptionStage:
             if not times.n_samples:
                 self._fail(claim, chunks, "no audio left in the spool")
                 return
-            sentences = self.stt.transcribe(audio)
+            sentences = self._separate(audio, self.stt.transcribe(audio))
             stored = self._store(claim, sentences, times)
         except Exception as error:
             reason = describe(error)
@@ -190,9 +200,10 @@ class TranscriptionStage:
             return
         self._delete(chunks)
         log.info(
-            "window %d: %d utterances from %.0f s of audio in %.1f s",
+            "window %d: %d utterances, %d speakers, from %.0f s of audio in %.1f s",
             claim.window_id,
             len(sentences),
+            len({sentence.slot for sentence in sentences} - {None}),
             len(audio) / times.sample_rate,
             time.monotonic() - started,
         )
@@ -224,6 +235,16 @@ class TranscriptionStage:
             times.append(chunk.starts_at, len(piece))
             pieces.append(piece)
         return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32), times
+
+    def _separate(self, audio: Audio, sentences: list[Sentence]) -> list[Sentence]:
+        """Who says what. The transcript matters more: when this fails it is kept, without speakers."""
+        if self.diarizer is None or not sentences:
+            return sentences
+        try:
+            return assign_speakers(sentences, self.diarizer.diarize(audio))
+        except Exception as error:
+            log.error("no speakers for this window: %s", describe(error))
+            return sentences
 
     def _store(self, claim: Claim, sentences: list[Sentence], times: OffsetMap) -> bool:
         """Utterances and status together, so that a retry never finds half a window."""

@@ -16,6 +16,7 @@ from ..config import SttCfg
 log = logging.getLogger(__name__)
 
 Audio = npt.NDArray[np.float32]
+SAMPLE_RATE = 16_000  # what both Whisper and pyannote expect
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Word:
     text: str
     start_s: float
     end_s: float
+    glued: bool = False  # written without a space before it, like "'école" after "l"
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Sentence:
     avg_logprob: float = 0.0
     no_speech_prob: float = 0.0
     words: list[Word] = field(default_factory=list)
+    slot: int | None = None  # who speaks, see diarization.py
 
 
 class SpeechToText(Protocol):
@@ -67,8 +70,9 @@ def hint(vocabulary: list[str]) -> str | None:
 
 
 class WhisperTranscriber:
-    def __init__(self, cfg: SttCfg) -> None:
+    def __init__(self, cfg: SttCfg, handoff: bool = False) -> None:
         self.cfg = cfg
+        self.handoff = handoff  # leave the GPU to the other models between two windows
         self._model: Any = None
 
     def load(self) -> None:
@@ -84,10 +88,23 @@ class WhisperTranscriber:
             compute_type=self.cfg.compute_type,
             cpu_threads=self.cfg.cpu_threads,
         )
+        self._leave_gpu()
         log.info("%s loaded on %s in %.1f s", self.cfg.model, self.cfg.device, time.monotonic() - started)
 
     def transcribe(self, audio: Audio) -> list[Sentence]:
         self.load()
+        if self.handoff:
+            self._model.model.load_model()
+        try:
+            return self._transcribe(audio)
+        finally:
+            self._leave_gpu()
+
+    def _leave_gpu(self) -> None:
+        if self.handoff:
+            self._model.model.unload_model(to_cpu=True)  # kept in RAM: coming back takes less than a second
+
+    def _transcribe(self, audio: Audio) -> list[Sentence]:
         segments, _ = self._model.transcribe(
             audio,
             language=self.cfg.language,
@@ -107,7 +124,10 @@ class WhisperTranscriber:
                 end_s=segment.end,
                 avg_logprob=segment.avg_logprob,
                 no_speech_prob=segment.no_speech_prob,
-                words=[Word(word.word.strip(), word.start, word.end) for word in segment.words or []],
+                words=[
+                    Word(word.word.strip(), word.start, word.end, glued=not word.word.startswith(" "))
+                    for word in segment.words or []
+                ],
             )
             reason = drop_reason(sentence, self.cfg)
             if reason:

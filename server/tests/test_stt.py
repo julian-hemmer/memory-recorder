@@ -38,14 +38,24 @@ def test_drop_reason(candidate: Sentence, reason: str | None) -> None:
 class FakeModel:
     def __init__(self) -> None:
         self.options: dict[str, Any] = {}
+        self.on_gpu = True
+        self.model = self  # faster-whisper keeps the CTranslate2 model there
+
+    def load_model(self) -> None:
+        self.on_gpu = True
+
+    def unload_model(self, to_cpu: bool) -> None:
+        assert to_cpu
+        self.on_gpu = False
 
     def transcribe(self, audio: Any, **options: Any) -> Any:
+        assert self.on_gpu
         self.options = options
-        word = SimpleNamespace(word=" Bonjour", start=1.0, end=1.4)
+        words = [SimpleNamespace(word=" l", start=1.0, end=1.1), SimpleNamespace(word="'école", start=1.1, end=1.4)]
         common = {"start": 1.0, "end": 1.4, "avg_logprob": -0.2}
         return iter(
             [
-                SimpleNamespace(text=" Bonjour", words=[word], no_speech_prob=0.0, **common),
+                SimpleNamespace(text=" l'école", words=words, no_speech_prob=0.0, **common),
                 SimpleNamespace(text=" Amara.org", words=None, no_speech_prob=0.0, **common),
             ]
         ), None
@@ -55,7 +65,9 @@ def test_transcribe_uses_the_configuration_and_filters() -> None:
     transcriber = WhisperTranscriber(CFG)
     model = transcriber._model = FakeModel()
     kept = transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
-    assert [(item.text, item.words) for item in kept] == [("Bonjour", [Word("Bonjour", 1.0, 1.4)])]
+    assert [(item.text, item.words) for item in kept] == [
+        ("l'école", [Word("l", 1.0, 1.1), Word("'école", 1.1, 1.4, glued=True)])
+    ]
     assert model.options["language"] == "fr"
     assert model.options["vad_filter"] is True
     assert model.options["word_timestamps"] is True
@@ -68,3 +80,12 @@ def test_vocabulary_is_given_to_whisper() -> None:
     model = transcriber._model = FakeModel()
     transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
     assert model.options["hotwords"] == "EIP, claqué au sol."
+
+
+@pytest.mark.parametrize("handoff", [True, False])
+def test_the_gpu_is_free_between_two_windows_when_models_take_turns(handoff: bool) -> None:
+    transcriber = WhisperTranscriber(CFG, handoff=handoff)
+    model = transcriber._model = FakeModel()
+    for _ in range(2):
+        transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
+        assert model.on_gpu is not handoff

@@ -9,7 +9,7 @@
   {% for line in lines %}
   <li>
     <time datetime="{{ line.starts_at.isoformat() }}">{{ line.starts_at.strftime("%H:%M:%S") }}</time>
-    {# Nobody is recognised before M2 (#22). #}
+    {# Voices get a name with #32. #}
     <strong title="Locuteur inconnu">?</strong>
     <span>{{ line.text }}</span>
   </li>

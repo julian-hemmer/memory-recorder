@@ -22,7 +22,7 @@ def test_profiles_load(profile: str) -> None:
 
 def test_home_gpu_uses_cuda_and_handoff() -> None:
     settings = load_settings(environ={"RECORDER_PROFILE": "home-gpu"}, cfg_dir=CONFIG)
-    assert settings.stt.device == "cuda"
+    assert settings.stt.device == settings.diarization.device == "cuda"
     assert settings.gpu.handoff is True
 
 
