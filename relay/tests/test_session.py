@@ -141,11 +141,18 @@ async def test_stop_while_idle() -> None:
     assert not link.connected
 
 
-async def test_skips_chunks_lost_to_a_full_buffer() -> None:
-    pin = pin_with(5, capacity_chunks=3)
-    sink = Collector(3)
-    await run(session(FakePinLink(pin)), sink)
-    assert sink.seqs == [2, 3, 4]
+async def test_skips_chunks_lost_to_a_full_buffer(caplog: pytest.LogCaptureFixture) -> None:
+    pin = pin_with(1, capacity_chunks=3)
+    link = FakePinLink(pin)
+    sink = Collector(4)
+    task = asyncio.create_task(session(link).run(sink, stop=sink.stop))
+    await asyncio.sleep(0.05)
+    for _ in range(5):
+        pin.record(ADPCM_10S, SAMPLES_10S)
+    link.notify_status()
+    await asyncio.wait_for(task, 5)
+    assert sink.seqs == [0, 3, 4, 5]
+    assert "chunks 1…2 are gone" in caplog.text
 
 
 async def test_unknown_protocol_version_disconnects() -> None:

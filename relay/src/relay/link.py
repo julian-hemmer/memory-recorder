@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .fake_pin import FakePin
-from .protocol import CONTROL_UUID, DATA_UUID, FRAME_HEADER, STATUS_UUID
+from .protocol import CONTROL_UUID, DATA_UUID, FRAME_HEADER, SERVICE_UUID, STATUS_UUID
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +56,13 @@ class BleakPinLink:
 
     @classmethod
     async def connect(cls, address: str, *, timeout_s: float = 20.0) -> BleakPinLink:
-        from bleak import BleakClient
+        from bleak import BleakAdapter, BleakClient
+
+        # BlueZ keeps the connection of a relay that was killed. The pin then no longer advertises, so a scan would
+        # never find it: take that connection over.
+        adapter = await BleakAdapter.get()
+        connected = await adapter.get_connected_devices([SERVICE_UUID])
+        device = next((d for d in connected if d.address.upper() == address.upper()), None)
 
         link: BleakPinLink | None = None
 
@@ -64,7 +70,7 @@ class BleakPinLink:
             if link is not None and link._listener is not None:
                 link._listener.on_disconnect()
 
-        client = BleakClient(address, disconnected_callback=disconnected, timeout=timeout_s)
+        client = BleakClient(device or address, disconnected_callback=disconnected, timeout=timeout_s)
         await client.connect()
         link = cls(client, address)
         # BlueZ negotiates the MTU on its own but only tells it through AcquireNotify/AcquireWrite: without this
@@ -73,7 +79,7 @@ class BleakPinLink:
         if acquire is not None:
             try:
                 await acquire()
-            except Exception:
+            except BaseException:
                 await client.disconnect()
                 raise
         return link

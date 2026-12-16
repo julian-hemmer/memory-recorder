@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+import signal
 import sys
 import time
 from datetime import datetime
@@ -67,6 +68,52 @@ def _dump(args: argparse.Namespace) -> int:
         return 1
     print(f"{saved} chunk(s) saved in {out}", file=sys.stderr)
     return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    import httpx
+
+    from . import config
+    from .forward import Unauthorized
+    from .link import BleakPinLink
+    from .run import Relay
+    from .session import UnsupportedProtocol
+    from .state import AlreadyRunning, StateFile, runtime_dir
+
+    logging.getLogger("relay").setLevel(logging.INFO)  # one line per chunk, without httpx's own
+
+    async def main(settings: config.Config) -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        for signum in (signal.SIGINT, signal.SIGTERM):  # both disconnect from the pin before leaving
+            asyncio.get_running_loop().add_signal_handler(signum, task.cancel)
+        async with httpx.AsyncClient(timeout=30) as client:
+            await Relay(settings, client, BleakPinLink.connect, report=state.write).run()
+
+    state = StateFile(runtime_dir())
+    try:
+        settings = config.load(args.config or config.default_path())
+        with state.owned():
+            asyncio.run(main(settings))
+    except asyncio.CancelledError:
+        print("stopped", file=sys.stderr)
+    except (config.ConfigError, AlreadyRunning, Unauthorized, UnsupportedProtocol) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    from .state import StateFile, describe, runtime_dir
+
+    file = StateFile(runtime_dir())
+    running = file.running()
+    state = file.read()
+    if state is None:
+        print("relay    running, no state yet" if running else "relay    not running")
+    else:
+        print(describe(state, running=running))
+    return 0 if running else 1
 
 
 def _send(args: argparse.Namespace) -> int:
@@ -132,15 +179,12 @@ def _epoch_ms(text: str) -> int:
 
 
 def _server_url(text: str) -> str:
-    """Checked here: the forwarder would take a bad URL for an unreachable server and retry forever."""
-    import httpx
+    from .config import check_server_url
 
     try:
-        url = httpx.URL(text)
-    except httpx.InvalidURL as exc:
-        raise argparse.ArgumentTypeError(f"{exc}: {text!r}") from exc
-    if url.scheme not in ("http", "https") or not url.host:
-        raise argparse.ArgumentTypeError(f"not an http(s) URL: {text!r}")
+        check_server_url(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
     return text
 
 
@@ -168,6 +212,26 @@ def build_parser() -> argparse.ArgumentParser:
     dump.add_argument("dir", type=Path, help="directory for the .chunk files")
     dump.add_argument("--count", type=int, default=0, help="stop after this many chunks (default: never)")
     dump.set_defaults(func=_dump)
+    run = sub.add_parser(
+        "run",
+        help="forward the pin's audio to the server, until stopped",
+        description="Download chunks from the pin, forward them to the server and ACK them. Connects again whenever "
+        "the pin comes back in range. Stops on Ctrl+C or SIGTERM, or if the server refuses this relay.",
+    )
+    run.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help="default ~/.config/memory-recorder/relay.toml; the token is read from the .token file next to it",
+    )
+    run.set_defaults(func=_run)
+    status = sub.add_parser(
+        "status",
+        help="show what `relay run` is doing",
+        description="Show the pin's last Status and whether its audio reaches the server. Exits with 1 if "
+        "`relay run` is not running.",
+    )
+    status.set_defaults(func=_status)
     send = sub.add_parser(
         "send",
         help="send an audio file to the server as a pin would",
