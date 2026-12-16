@@ -38,7 +38,7 @@ class Relay:
         report: Callable[[RelayState], None] = lambda _: None,
         first_backoff_s: float = 1.0,
         max_backoff_s: float = 10.0,  # short: the pin holds minutes of audio, and it may be in range only briefly
-        start_timeout_s: float = 60.0,
+        open_timeout_s: float = 90.0,  # a backstop: each step has its own, shorter limit
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._pin = config.pin
@@ -46,7 +46,7 @@ class Relay:
         self._report = report
         self._first_backoff_s = first_backoff_s
         self._max_backoff_s = max_backoff_s
-        self._start_timeout_s = start_timeout_s
+        self._open_timeout_s = open_timeout_s
         self._sleep = sleep
         self._forwarder = Forwarder(
             client,
@@ -98,9 +98,9 @@ class Relay:
     async def _open(self) -> PinSession:
         """Any error here is worth another try: BlueZ, D-Bus and bleak have many ways to fail."""
         try:
-            link = await self._connect(self._pin)
-            session = PinSession(link, on_change=lambda: self._session_changed(session))
-            async with asyncio.timeout(self._start_timeout_s):
+            async with asyncio.timeout(self._open_timeout_s):
+                link = await self._connect(self._pin)
+                session = PinSession(link, on_change=lambda: self._session_changed(session))
                 await session.start()
         except SessionError:
             raise
