@@ -53,6 +53,7 @@ class SttCfg(_Cfg):
     cpu_threads: int = 8
     beam_size: int = 1
     language: str | None = "fr"
+    vocabulary: list[str] = Field(default_factory=list)
     vad_filter: bool = True
     vad_min_silence_ms: int = 500
     word_timestamps: bool = True

@@ -33,6 +33,18 @@ Every tunable is in [`config/base.yaml`](config/base.yaml). Machine profiles in 
 (`RECORDER_PROFILE=laptop-cpu` or `home-gpu`), and `RECORDER__SECTION__KEY=value` environment variables override
 both. Secrets (`DATABASE_URL`, `RELAY_TOKENS`) only come from the environment.
 
+### Words that Whisper gets wrong
+
+Whisper writes what it finds likely, so an acronym, a name or slang can come out as a known word that sounds alike
+("IP" for "EIP"). List those words in `.env`, then run `docker compose up -d worker`:
+
+```bash
+STT_VOCABULARY=[EIP, ESP32, claqué au sol]
+```
+
+This is a hint, not a rule. Only add words that come out wrong: a long list is cut, and can make Whisper write a listed
+word that was not said. It only applies to new audio, since the audio is deleted once transcribed.
+
 ## Database
 
 PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv run alembic upgrade head` (it reads

@@ -32,6 +32,7 @@ services:
     environment:
       RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
       DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
+      RECORDER__STT__VOCABULARY: ${STT_VOCABULARY:-[]}
     volumes:
       - spool:/spool
       - models:/models
