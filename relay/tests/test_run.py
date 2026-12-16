@@ -120,6 +120,23 @@ async def test_resumes_when_the_pin_comes_back(caplog: pytest.LogCaptureFixture)
     assert "gone" not in caplog.text  # chunk 0 was delivered before, not lost
 
 
+async def test_a_connection_that_hangs_is_tried_again() -> None:
+    world = World(1)
+    connect = world._connect
+
+    async def hang_once(address: str) -> FakePinLink:
+        link = await connect(address)
+        if world.attempts == 1:
+            await asyncio.Event().wait()
+        return link
+
+    world.relay._connect = hang_once
+    world.relay._open_timeout_s = 0.05
+    async with world.running():
+        await until(lambda: world.pin.status().ready_chunks == 0)
+    assert world.attempts == 2
+
+
 async def test_link_lost_before_the_ack_sends_the_chunk_again() -> None:
     """The server sees a duplicate, and no audio is lost."""
     world = World(1)
@@ -271,6 +288,44 @@ async def test_takes_over_a_connection_left_open(monkeypatch: pytest.MonkeyPatch
     connected.clear()
     await BleakPinLink.connect(ADDRESS)
     assert targets == [left_open, ADDRESS]
+
+
+async def test_bluez_not_answering_after_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen with the real pin: the link dropped during AcquireNotify, and BlueZ never answered the call."""
+    import bleak
+
+    disconnected = []
+
+    class Adapter:
+        @classmethod
+        async def get(cls) -> Adapter:
+            return cls()
+
+        async def get_connected_devices(self, service_uuids: list[str]) -> list[object]:
+            return []
+
+    class Backend:
+        async def _acquire_mtu(self) -> None:
+            await asyncio.Event().wait()
+
+    class Client:
+        _backend = Backend()
+
+        def __init__(self, target: object, **_: object) -> None:
+            pass
+
+        async def connect(self) -> None:
+            pass
+
+        async def disconnect(self) -> None:
+            disconnected.append(True)
+
+    monkeypatch.setattr(bleak, "BleakAdapter", Adapter)
+    monkeypatch.setattr(bleak, "BleakClient", Client)
+    monkeypatch.setattr(BleakPinLink, "__init__", lambda self, client, address: None)
+    with pytest.raises(TimeoutError, match="did not answer"):
+        await BleakPinLink.connect(ADDRESS, mtu_timeout_s=0.01)
+    assert disconnected
 
 
 @pytest.fixture(autouse=True)

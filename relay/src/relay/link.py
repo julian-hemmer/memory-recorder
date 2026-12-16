@@ -55,7 +55,7 @@ class BleakPinLink:
         self._listener: LinkListener | None = None
 
     @classmethod
-    async def connect(cls, address: str, *, timeout_s: float = 20.0) -> BleakPinLink:
+    async def connect(cls, address: str, *, timeout_s: float = 20.0, mtu_timeout_s: float = 10.0) -> BleakPinLink:
         from bleak import BleakAdapter, BleakClient
 
         # BlueZ keeps the connection of a relay that was killed. The pin then no longer advertises, so a scan would
@@ -74,11 +74,16 @@ class BleakPinLink:
         await client.connect()
         link = cls(client, address)
         # BlueZ negotiates the MTU on its own but only tells it through AcquireNotify/AcquireWrite: without this
-        # call bleak reports the default 23, below the protocol's minimum.
+        # call bleak reports the default 23, below the protocol's minimum. BlueZ never answers if the link drops during
+        # the call, hence the timeout; disconnecting then frees the characteristic for the next attempt.
         acquire = getattr(client._backend, "_acquire_mtu", None)
         if acquire is not None:
             try:
-                await acquire()
+                async with asyncio.timeout(mtu_timeout_s):
+                    await acquire()
+            except TimeoutError:
+                await client.disconnect()
+                raise TimeoutError("the pin did not answer after connecting") from None
             except BaseException:
                 await client.disconnect()
                 raise
