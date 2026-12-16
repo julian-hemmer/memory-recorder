@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% set hours = conversation.starts_at.strftime("%H:%M") ~ " à " ~ conversation.ends_at.strftime("%H:%M") %}
+{% block title %}{{ hours }}, {{ conversation.day | french_date }} · memory-recorder{% endblock %}
+{% block content %}
+{% if conversation.day == today %}{% include "_refresh.html" %}{% endif %}
+<p><a href="/?day={{ conversation.day }}">← {{ conversation.day | french_date }}</a></p>
+<h1>{{ hours }}</h1>
+<ol class="transcript">
+  {% for line in lines %}
+  <li>
+    <time datetime="{{ line.starts_at.isoformat() }}">{{ line.starts_at.strftime("%H:%M:%S") }}</time>
+    {# Nobody is recognised before M2 (#22). #}
+    <strong title="Locuteur inconnu">?</strong>
+    <span>{{ line.text }}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% endblock %}

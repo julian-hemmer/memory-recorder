@@ -2,3 +2,23 @@
 footer {
   color: var(--pico-muted-color);
 }
+
+.day-picker {
+  max-width: 24rem;
+}
+
+.transcript {
+  padding: 0;
+}
+
+.transcript li {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  column-gap: 1rem;
+  list-style: none;
+}
+
+.transcript time {
+  color: var(--pico-muted-color);
+  font-variant-numeric: tabular-nums;
+}
