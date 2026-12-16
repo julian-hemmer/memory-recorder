@@ -88,6 +88,18 @@ A window covers consecutive `seq` only. `offset_map` lists the pieces of audio t
 (`{"sample": first sample in the window's audio, "starts_at": real time}`), and `utterances.words` holds
 `{"word", "start", "end"}` in seconds from the utterance's `starts_at`.
 
+## Conversations
+
+`utterances.segment_id` is null until the worker puts the utterance into a conversation (`pipeline/conversations.py`,
+settings in `conversation:` of `base.yaml`). A conversation ends after a silence of `gap_s`; one still shorter than
+`min_s` waits `short_gap_s` instead; one that reaches `max_s` continues in a new row. They belong to one recording, so
+a reboot of the pin also ends the conversation.
+
+A row can therefore change after it was created: later or late speech extends it, or joins it with the next one (the
+earliest row keeps its id, the other is deleted). It is never split. Each change sets `summary` back to null and
+`key_facts` to empty, which means "to summarise again"; whoever writes the summary also replaces the events and
+embeddings.
+
 ## Working with migrations
 
 From `server/`, with `DATABASE_URL` set (see `.env.example`; the database must be reachable):
