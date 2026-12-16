@@ -28,6 +28,10 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "store/config/ble_store_config.h"
 
+#ifdef CONFIG_BT_NIMBLE_SM_LEGACY
+#error "legacy pairing must be off: delete sdkconfig, then run idf.py set-target esp32s3"
+#endif
+
 void ble_store_config_init(void);  // not in the header; declared like the ESP-IDF examples do
 
 static const char *TAG = "ble";
@@ -612,7 +616,9 @@ esp_err_t mr_ble_start(void) {
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 0;
     ble_hs_cfg.sm_sc = 1;
-    ble_hs_cfg.sm_sc_only = 1;
+    // Not sm_sc_only: NimBLE then also demands an authenticated (MITM) link to access a characteristic, which Just
+    // Works never gives. Legacy pairing is refused because it is compiled out.
+    ble_hs_cfg.sm_sc_only = 0;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
