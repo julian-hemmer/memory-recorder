@@ -34,6 +34,11 @@ def test_env_overrides_win() -> None:
     assert env_overrides({"OTHER": "x"}) == {}
 
 
+def test_vocabulary_from_the_environment() -> None:
+    settings = load_settings(environ={"RECORDER__STT__VOCABULARY": "[EIP, claqué au sol]"}, cfg_dir=CONFIG)
+    assert settings.stt.vocabulary == ["EIP", "claqué au sol"]
+
+
 def test_unknown_profile() -> None:
     with pytest.raises(FileNotFoundError):
         load_settings(environ={"RECORDER_PROFILE": "nope"}, cfg_dir=CONFIG)

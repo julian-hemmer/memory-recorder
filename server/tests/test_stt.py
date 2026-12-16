@@ -60,3 +60,11 @@ def test_transcribe_uses_the_configuration_and_filters() -> None:
     assert model.options["vad_filter"] is True
     assert model.options["word_timestamps"] is True
     assert model.options["condition_on_previous_text"] is False
+    assert model.options["hotwords"] is None
+
+
+def test_vocabulary_is_given_to_whisper() -> None:
+    transcriber = WhisperTranscriber(SttCfg(vocabulary=["EIP", "claqué au sol"]))
+    model = transcriber._model = FakeModel()
+    transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
+    assert model.options["hotwords"] == "EIP, claqué au sol."

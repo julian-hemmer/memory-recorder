@@ -61,6 +61,11 @@ def drop_reason(sentence: Sentence, cfg: SttCfg) -> str | None:
     return None
 
 
+def hint(vocabulary: list[str]) -> str | None:
+    """Whisper imitates the style of its hint: without the full stop, it stops punctuating."""
+    return ", ".join(vocabulary) + "." if vocabulary else None
+
+
 class WhisperTranscriber:
     def __init__(self, cfg: SttCfg) -> None:
         self.cfg = cfg
@@ -86,6 +91,7 @@ class WhisperTranscriber:
         segments, _ = self._model.transcribe(
             audio,
             language=self.cfg.language,
+            hotwords=hint(self.cfg.vocabulary),
             beam_size=self.cfg.beam_size,
             vad_filter=self.cfg.vad_filter,
             vad_parameters={"min_silence_duration_ms": self.cfg.vad_min_silence_ms},
