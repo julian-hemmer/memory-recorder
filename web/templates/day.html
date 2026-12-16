@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ timeline.day | french_date }} · memory-recorder{% endblock %}
+{% block content %}
+{% if timeline.day == today %}{% include "_refresh.html" %}{% endif %}
+<h1>{{ (timeline.day | french_date).capitalize() }}</h1>
+<form action="/" method="get" class="day-picker">
+  <fieldset role="group">
+    <input type="date" name="day" value="{{ timeline.day }}" max="{{ today }}" required aria-label="Jour">
+    <button type="submit">Afficher</button>
+  </fieldset>
+</form>
+<nav aria-label="Jours avec des conversations">
+  <ul>{% if timeline.previous %}<li><a href="/?day={{ timeline.previous }}" rel="prev">← {{ timeline.previous | french_date }}</a></li>{% endif %}</ul>
+  <ul>{% if timeline.next %}<li><a href="/?day={{ timeline.next }}" rel="next">{{ timeline.next | french_date }} →</a></li>{% endif %}</ul>
+</nav>
+{% for conversation in timeline.conversations %}
+<article>
+  <header>
+    <a href="/conversations/{{ conversation.id }}"><strong>{{ conversation.starts_at.strftime("%H:%M") }} à {{ conversation.ends_at.strftime("%H:%M") }}</strong></a>
+    <small>{{ french_duration(conversation.starts_at, conversation.ends_at) }}</small>
+  </header>
+  {{ conversation.preview | truncate(240) }}
+</article>
+{% else %}
+<p>Aucune conversation ce jour-là.
+  {% if timeline.day == today %}Les conversations apparaissent ici quelques minutes après avoir été enregistrées.{% endif %}</p>
+{% endfor %}
+{% endblock %}

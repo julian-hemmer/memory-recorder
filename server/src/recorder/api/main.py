@@ -7,8 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -17,7 +16,9 @@ from ..audio.spool import Spool
 from ..config import SERVER_DIR, Settings, get_settings
 from ..db import create_db_engine, create_session_factory
 from ..ingest import Ingestor
+from ..timeline import Timeline
 from .ingest import ingest_router
+from .timeline import timeline_router
 
 
 def web_dir() -> Path:
@@ -28,8 +29,9 @@ def web_dir() -> Path:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     engine = create_db_engine(settings.secrets.database_url)  # connects on first use
+    sessions = create_session_factory(engine)
     ingestor = Ingestor(
-        create_session_factory(engine),
+        sessions,
         Spool(Path(settings.ingest.spool_dir)),
         spool_max_bytes=settings.ingest.spool_max_bytes,
         timezone=settings.app.timezone,
@@ -42,16 +44,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="memory-recorder", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     templates = Jinja2Templates(directory=web_dir() / "templates")
+    templates.env.globals["version"] = __version__
     app.mount("/static", StaticFiles(directory=web_dir() / "static"), name="static")
     app.include_router(ingest_router(settings, ingestor))
+    app.include_router(timeline_router(templates, Timeline(sessions), settings.app.timezone))
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__, "profile": settings.profile or "default"}
-
-    @app.get("/", response_class=HTMLResponse)
-    def index(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse(request, "index.html", {"version": __version__})
 
     return app
 

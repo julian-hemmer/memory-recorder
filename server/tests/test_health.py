@@ -11,9 +11,7 @@ def test_healthz() -> None:
     assert response.json()["version"] == __version__
 
 
-def test_index_renders_with_vendored_assets() -> None:
+def test_assets_are_vendored() -> None:
     client = TestClient(create_app())
-    page = client.get("/")
-    assert page.status_code == 200
-    assert "memory-recorder" in page.text
-    assert client.get("/static/htmx.min.js").status_code == 200
+    for name in ("htmx.min.js", "pico.min.css", "app.css"):
+        assert client.get(f"/static/{name}").status_code == 200
