@@ -21,10 +21,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..audio.codecs import CodecError, decode_to_float
 from ..audio.spool import Spool
 from ..audio.windows import OffsetMap, chunk_end, plan_windows
-from ..config import WindowCfg
+from ..config import SpeakersCfg, WindowCfg
 from ..db.models import Chunk, Recording, Utterance, Window, WindowStatus
-from .diarization import Diarizer, assign_speakers
+from .diarization import Diarizer, Speaker, assign_speakers
 from .stt import Audio, Sentence, SpeechToText
+from .voices import recognise
 
 log = logging.getLogger(__name__)
 
@@ -98,12 +99,14 @@ class TranscriptionStage:
         stt: SpeechToText,
         cfg: WindowCfg,
         diarizer: Diarizer | None = None,
+        speakers: SpeakersCfg | None = None,
     ) -> None:
         self.sessions = sessions
         self.spool = spool
         self.stt = stt
         self.cfg = cfg
         self.diarizer = diarizer
+        self.speakers = speakers or SpeakersCfg()
 
     def step(self) -> bool:
         """Transcribe one window. False when there is nothing to do."""
@@ -185,8 +188,8 @@ class TranscriptionStage:
             if not times.n_samples:
                 self._fail(claim, chunks, "no audio left in the spool")
                 return
-            sentences = self._separate(audio, self.stt.transcribe(audio))
-            stored = self._store(claim, sentences, times)
+            sentences, speakers = self._separate(audio, self.stt.transcribe(audio))
+            stored = self._store(claim, sentences, speakers, times)
         except Exception as error:
             reason = describe(error)
             log.error("window %d, attempt %d: %s", claim.window_id, claim.attempt, reason)
@@ -236,17 +239,18 @@ class TranscriptionStage:
             pieces.append(piece)
         return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32), times
 
-    def _separate(self, audio: Audio, sentences: list[Sentence]) -> list[Sentence]:
+    def _separate(self, audio: Audio, sentences: list[Sentence]) -> tuple[list[Sentence], list[Speaker]]:
         """Who says what. The transcript matters more: when this fails it is kept, without speakers."""
         if self.diarizer is None or not sentences:
-            return sentences
+            return sentences, []
         try:
-            return assign_speakers(sentences, self.diarizer.diarize(audio))
+            diarization = self.diarizer.diarize(audio)
+            return assign_speakers(sentences, diarization.turns), diarization.speakers
         except Exception as error:
             log.error("no speakers for this window: %s", describe(error))
-            return sentences
+            return sentences, []
 
-    def _store(self, claim: Claim, sentences: list[Sentence], times: OffsetMap) -> bool:
+    def _store(self, claim: Claim, sentences: list[Sentence], speakers: list[Speaker], times: OffsetMap) -> bool:
         """Utterances and status together, so that a retry never finds half a window."""
         with self.sessions.begin() as session:
             done = self._update(
@@ -259,7 +263,11 @@ class TranscriptionStage:
                 last_error=None,
             )
             if done:
-                session.add_all(to_utterance(claim.window_id, sentence, times) for sentence in sentences)
+                utterances = [to_utterance(claim.window_id, sentence, times) for sentence in sentences]
+                session.add_all(utterances)
+                session.flush()
+                if self.diarizer is not None and speakers:
+                    recognise(session, utterances, speakers, self.diarizer.model, self.speakers)
         return done
 
     def _retry_later(self, claim: Claim, reason: str) -> None:

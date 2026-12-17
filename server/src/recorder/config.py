@@ -81,9 +81,10 @@ class DiarizationCfg(_Cfg):
 
 
 class SpeakersCfg(_Cfg):
-    match_threshold: float = 0.70
-    uncertain_below: float = 0.80
-    max_embeddings_per_voice: int = 20
+    match_threshold: float = 0.65
+    uncertain_below: float = 0.75
+    min_speech_s: float = 5
+    max_embeddings_per_voice: int = Field(20, ge=1)
     name_min_evidence: int = 3
 
 
