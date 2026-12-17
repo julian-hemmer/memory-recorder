@@ -17,6 +17,7 @@ from ..config import SERVER_DIR, Settings, get_settings
 from ..db import create_db_engine, create_session_factory
 from ..ingest import Ingestor
 from ..timeline import Timeline
+from .auth import install_login
 from .ingest import ingest_router
 from .timeline import timeline_router
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=web_dir() / "templates")
     templates.env.globals["version"] = __version__
     app.mount("/static", StaticFiles(directory=web_dir() / "static"), name="static")
+    install_login(app, settings, templates)
     app.include_router(ingest_router(settings, ingestor))
     app.include_router(timeline_router(templates, Timeline(sessions), settings.app.timezone))
 

@@ -28,6 +28,12 @@ class AppCfg(_Cfg):
     language: str = "fr"
 
 
+class WebCfg(_Cfg):
+    session_days: int = 30
+    max_login_failures: int = 5  # per client address, within `login_window_s`
+    login_window_s: float = 300
+
+
 class IngestCfg(_Cfg):
     max_chunk_bytes: int = 4_000_000
     spool_dir: str = "/spool"
@@ -104,11 +110,14 @@ class GpuCfg(_Cfg):
 class Secrets(BaseModel):
     database_url: str = "postgresql+psycopg://recorder:recorder@localhost:5432/recorder"
     relay_tokens: dict[str, str] = Field(default_factory=dict)  # relay_id -> token
+    web_password_hash: str = ""  # argon2 hash of the web UI password; empty: nobody can log in
+    session_secret: str = ""  # signs the session cookie; empty: random at each start
 
 
 class Settings(_Cfg):
     profile: str = ""
     app: AppCfg = AppCfg()
+    web: WebCfg = WebCfg()
     ingest: IngestCfg = IngestCfg()
     window: WindowCfg = WindowCfg()
     stt: SttCfg = SttCfg()
@@ -184,6 +193,8 @@ def load_settings(environ: dict[str, str] | None = None, cfg_dir: Path | None = 
     data["secrets"] = Secrets(
         database_url=environ.get("DATABASE_URL", Secrets().database_url),
         relay_tokens=parse_relay_tokens(environ.get("RELAY_TOKENS", "")),
+        web_password_hash=environ.get("WEB_PASSWORD_HASH", "").strip(),
+        session_secret=environ.get("SESSION_SECRET", "").strip(),
     ).model_dump()
     return Settings.model_validate(data)
 
