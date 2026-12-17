@@ -19,6 +19,9 @@ dependencies = [
     "uvicorn[standard]>=0.34",
 ]
 
+[project.scripts]
+recorder = "recorder.cli:main"
+
 [project.optional-dependencies]
 # The worker also needs `cpu` or `gpu`, which choose the PyTorch build (the CUDA one weighs several GB)
 worker = ["faster-whisper>=1.2.1", "pyannote-audio>=4.0.4"]
@@ -78,5 +81,5 @@ files = ["src", "tests", "migrations"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pytest_alembic.*", "testcontainers.*", "docker.*", "faster_whisper.*", "huggingface_hub.*", "pyannote.*", "torch.*"]
+module = ["av.*", "pytest_alembic.*", "testcontainers.*", "docker.*", "faster_whisper.*", "huggingface_hub.*", "pyannote.*", "torch.*"]
 ignore_missing_imports = true

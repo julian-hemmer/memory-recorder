@@ -2,7 +2,7 @@
 
 `Forwarder` is a `ChunkSink` for `PinSession`: it returns once the chunk may be ACKed to the pin, waits while the
 server is unreachable or behind, and raises `Unauthorized` when the server refuses this relay. The chunk stays on the
-pin until it returns.
+pin until it returns. `Forwarder.ask` gets the server's wishes for a muted pin, which has no chunk to send.
 """
 
 from __future__ import annotations
@@ -51,11 +51,32 @@ def ingest_headers(
     if header.flags & ChunkFlags.GAP_BEFORE:
         headers["X-Gap-Before"] = "1"
     if status is not None:
-        headers["X-Dropped-Chunks"] = str(status.dropped_chunks)
-        headers["X-Buffer-Ready"] = str(status.ready_chunks)
-        if status.battery_mv:  # 0 = unknown
-            headers["X-Battery-Mv"] = str(status.battery_mv)
+        headers |= telemetry_headers(status)
     return headers
+
+
+def telemetry_headers(status: Status) -> dict[str, str]:
+    headers = {"X-Dropped-Chunks": str(status.dropped_chunks), "X-Buffer-Ready": str(status.ready_chunks)}
+    if status.battery_mv:  # 0 = unknown
+        headers["X-Battery-Mv"] = str(status.battery_mv)
+    return headers
+
+
+def pin_commands(answer: dict[str, object]) -> PinCommands:
+    mute, sleep_s = answer.get("mute"), answer.get("sleep_s")
+    return PinCommands(
+        mute=mute if isinstance(mute, bool) else None,
+        sleep_s=min(sleep_s, MAX_SLEEP_S) if type(sleep_s) is int and sleep_s >= 1 else None,
+    )
+
+
+def _json_object(response: httpx.Response) -> dict[str, object]:
+    """Empty when the body is anything else."""
+    try:
+        answer = response.json()
+    except ValueError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
 
 
 class Forwarder:
@@ -81,6 +102,38 @@ class Forwarder:
         self._max_retry_after_s = max_retry_after_s
         self._on_retry = on_retry  # called with the reason, before each wait
         self._sleep = sleep
+        self._ask_problem: str | None = None
+
+    async def ask(self, device_id: str, status: Status) -> PinCommands | None:
+        """What the server wants from a pin that has no chunk to send. One attempt: the caller asks again later."""
+        headers = {"Authorization": f"Bearer {self._token}", "X-Relay-Id": self._relay_id, "X-Device-Id": device_id}
+        try:
+            commands = await self._get(headers | telemetry_headers(status))
+        except _Retry as problem:
+            if str(problem) != self._ask_problem:  # once, not at every attempt
+                self._ask_problem = str(problem)
+                log.warning("%s is muted, and the server cannot tell until when: %s", device_id, problem)
+            self._on_retry(str(problem))
+            return None
+        self._ask_problem = None
+        return commands
+
+    async def _get(self, headers: dict[str, str]) -> PinCommands:
+        try:
+            response = await self._client.get(self._url, headers=headers)
+        except httpx.RequestError as exc:
+            raise _Retry(f"server unreachable ({type(exc).__name__}: {exc})") from exc
+        if response.status_code == 401:
+            raise self._unauthorized()
+        if response.status_code != 200:  # 405: a server older than this request
+            raise _Retry(f"server answered {response.status_code}")
+        answer = _json_object(response)
+        if not isinstance(answer.get("mute"), bool):
+            raise _Retry("the 200 answer is not from /ingest")
+        return pin_commands(answer)
+
+    def _unauthorized(self) -> Unauthorized:
+        return Unauthorized(f"the server refused relay {self._relay_id!r}: check its id and token")
 
     async def __call__(self, item: DownloadedChunk) -> PinCommands | None:
         return await self.forward(
@@ -126,25 +179,18 @@ class Forwarder:
             log.error("%s: refused for good (%d): %s", name, code, response.text[:200])
             return None
         if code == 401:
-            raise Unauthorized(f"the server refused relay {self._relay_id!r}: check its id and token")
+            raise self._unauthorized()
         # 503, other 5xx, and anything the protocol does not define (a proxy, a wrong URL…): never lose audio for it
         raise _Retry(f"server answered {code}", self._retry_after(response) if code == 503 else None)
 
     def _accepted(self, name: str, response: httpx.Response) -> PinCommands:
         """Checked strictly: a captive portal also answers 200, and an ACK frees the only copy of the audio."""
-        try:
-            answer = response.json()
-        except ValueError:
-            answer = None
-        if not isinstance(answer, dict) or not isinstance(answer.get("accepted"), bool):
+        answer = _json_object(response)
+        if not isinstance(answer.get("accepted"), bool):
             raise _Retry("the 200 answer is not from /ingest")
         outcome = "duplicate" if answer.get("dup") is True else "stored" if answer["accepted"] else "discarded (muted)"
         log.info("%s: %s", name, outcome)
-        mute, sleep_s = answer.get("mute"), answer.get("sleep_s")
-        return PinCommands(
-            mute=mute if isinstance(mute, bool) else None,
-            sleep_s=min(sleep_s, MAX_SLEEP_S) if type(sleep_s) is int and sleep_s >= 1 else None,
-        )
+        return pin_commands(answer)
 
     def _retry_after(self, response: httpx.Response) -> float | None:
         value = response.headers.get("Retry-After", "")

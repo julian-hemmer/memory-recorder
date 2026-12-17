@@ -56,9 +56,10 @@ diarization:                   # pyannote: who speaks when
   max_speakers: 8
 
 speakers:
-  match_threshold: 0.70        # cosine similarity to attach a turn to a known voice
-  uncertain_below: 0.80        # shown as uncertain in the web UI
-  max_embeddings_per_voice: 20
+  match_threshold: 0.65        # cosine similarity to a known voice; below, it is someone new (measures in README.md)
+  uncertain_below: 0.75        # shown as uncertain in the web UI
+  min_speech_s: 5              # in one window; with less, a voice can be recognised but not learned
+  max_embeddings_per_voice: 20 # one per window; then the oldest is forgotten
   name_min_evidence: 3         # cues ("Salut Marc") needed before a name is suggested
 
 llm:

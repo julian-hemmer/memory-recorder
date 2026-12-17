@@ -49,6 +49,19 @@ Optional pin telemetry, copied from the latest Status: `X-Battery-Mv`, `X-Droppe
 - `mute`: desired mute state; the relay sends `MUTE` to the pin when it differs from the pin's Status.
 - `sleep_s`: when not null, the relay sends `SLEEP` with that value once (the web UI's "sleep until…").
 
+## Asking without a chunk
+
+A muted pin makes no chunks, so the relay would never learn that it was unmuted. While the pin's Status says muted and
+its buffer is empty, the relay asks every 10 s:
+
+```
+GET /ingest
+Authorization, X-Relay-Id, X-Device-Id        as above, and the optional telemetry
+```
+
+`200`: `{"mute": false, "sleep_s": null, "server_time_ms": 1765185660123}`, with the same meaning as above. `401` as
+below; after anything else (a server older than this request answers `405`), the relay asks again 10 s later.
+
 ## Errors
 
 | Code | Meaning | Relay behaviour |

@@ -5,6 +5,7 @@ A sink that raises stops the session without ACK, so the chunk stays on the pin 
 (`Forwarder` sends to the server there; `relay dump` writes files).
 The sink may return `PinCommands`: MUTE is sent after the ACK when the pin's state differs, SLEEP once the pin has no
 chunk left, because sleeping loses its buffer.
+A muted pin makes no chunks, so nothing would ever tell that it was unmuted: the session then calls `AskServer` instead.
 
 Errors:
 - a missing frame, a bad CRC or a transfer that stalls → GET the same seq again, up to `max_attempts` times;
@@ -81,6 +82,7 @@ class PinCommands:
 
 
 ChunkSink = Callable[[DownloadedChunk], Awaitable[PinCommands | None]]
+AskServer = Callable[[str, Status], Awaitable[PinCommands | None]]  # device id, latest Status; None: no answer
 
 
 def _epoch_ms() -> int:
@@ -103,6 +105,7 @@ class PinSession:
         frame_timeout_s: float = 3.0,
         idle_timeout_s: float = 90.0,
         busy_retry_s: float = 0.5,
+        muted_poll_s: float = 10.0,
         max_attempts: int = 5,
         clock_ms: Callable[[], int] = _epoch_ms,
         on_change: Callable[[], None] = lambda: None,
@@ -113,6 +116,7 @@ class PinSession:
         self.frame_timeout_s = frame_timeout_s
         self.idle_timeout_s = idle_timeout_s
         self.busy_retry_s = busy_retry_s
+        self.muted_poll_s = muted_poll_s
         self.max_attempts = max_attempts
         self._clock_ms = clock_ms
         self._on_change = on_change  # called when `status` or `error` changes
@@ -174,9 +178,10 @@ class PinSession:
         )
         return self.status
 
-    async def run(self, sink: ChunkSink, *, stop: asyncio.Event | None = None) -> None:
+    async def run(self, sink: ChunkSink, *, ask: AskServer | None = None, stop: asyncio.Event | None = None) -> None:
         """Download, hand over and ACK chunks until `stop` is set (then returns) or the session fails (raises).
 
+        `ask` is called every `muted_poll_s` while the pin is muted and has nothing left to send.
         The link is closed when this returns or raises.
         """
         try:
@@ -190,15 +195,15 @@ class PinSession:
                 if downloaded is None:
                     if self._sleep_s is not None:
                         await self._send_sleep(self._sleep_s)
+                    elif ask is not None and self._state() is State.MUTED:
+                        await self._ask_while_muted(ask, stop)
                     else:
                         await self._wait_for_status(stop)
                     continue
                 commands = await sink(downloaded)
                 await self._ack(downloaded.chunk.header.seq)
                 if commands is not None:
-                    self._sleep_s = commands.sleep_s
-                    if commands.mute is not None:
-                        await self._send_mute(commands.mute)
+                    await self._obey(commands)
         finally:
             await self.close()
 
@@ -264,6 +269,21 @@ class PinSession:
             raise await self._abort(SessionError(f"ACK {seq} answered {response.result.name}"))
         self._next_seq = seq + 1
 
+    async def _ask_while_muted(self, ask: AskServer, stop: asyncio.Event | None) -> None:
+        assert self.status is not None
+        commands = await ask(self.device_id, self.status)
+        if commands is not None:
+            await self._obey(commands)
+            if self._sleep_s is not None:  # nothing is left in the pin's buffer
+                await self._send_sleep(self._sleep_s)
+        if self._state() is State.MUTED:
+            await self._wait_for_status(stop, self.muted_poll_s)
+
+    async def _obey(self, commands: PinCommands) -> None:
+        self._sleep_s = commands.sleep_s
+        if commands.mute is not None:
+            await self._send_mute(commands.mute)
+
     async def _send_mute(self, on: bool) -> None:
         wanted = State.MUTED if on else State.RECORDING
         if self._state() is not wanted and await self._command(mute_request(on)):
@@ -305,13 +325,13 @@ class PinSession:
                 "%s: ignored response to %s while waiting for %s", self.device_id, response.opcode.name, opcode.name
             )
 
-    async def _wait_for_status(self, stop: asyncio.Event | None) -> None:
+    async def _wait_for_status(self, stop: asyncio.Event | None, timeout_s: float | None = None) -> None:
         self._status_changed.clear()
         waiters = [asyncio.ensure_future(self._status_changed.wait())]
         if stop is not None:
             waiters.append(asyncio.ensure_future(stop.wait()))
         try:
-            await asyncio.wait(waiters, timeout=self.idle_timeout_s, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waiters, timeout=timeout_s or self.idle_timeout_s, return_when=asyncio.FIRST_COMPLETED)
         finally:
             for waiter in waiters:
                 waiter.cancel()

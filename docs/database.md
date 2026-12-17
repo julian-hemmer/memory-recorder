@@ -91,6 +91,18 @@ A window covers consecutive `seq` only. `offset_map` lists the pieces of audio t
 `utterances.speaker_slot` numbers the speakers of one window in the order they first speak: the same slot in two windows
 is not the same person. It is null when the speakers could not be told apart.
 
+## Voices
+
+`utterances.voice_id` says who speaks, whatever the window (`pipeline/voices.py`, settings in `speakers:` of
+`base.yaml`). pyannote gives one embedding per speaker of a window, which is compared with each voice: the score is the
+average cosine similarity with the embeddings of that voice. From `match_threshold` on, the speaker is that voice;
+otherwise a new row of `voices` without a name, shown as "Unknown #N" where N is its id. `voice_id` stays null when
+someone new says too little (`min_speech_s`).
+
+Each window adds one embedding to the voice, linked to the longest utterance it comes from. Above
+`max_embeddings_per_voice`, the oldest are deleted. Merging two voices moves the utterances, embeddings and name
+evidence of the second one to the first, then deletes it. An advisory lock makes workers and merges take turns.
+
 ## Conversations
 
 `utterances.segment_id` is null until the worker puts the utterance into a conversation (`pipeline/conversations.py`,

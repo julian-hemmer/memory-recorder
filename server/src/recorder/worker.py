@@ -58,6 +58,7 @@ def main() -> None:
         WhisperTranscriber(settings.stt, settings.gpu.handoff),
         settings.window,
         PyannoteDiarizer(settings.diarization, settings.gpu.handoff) if settings.diarization.enabled else None,
+        settings.speakers,
     )
     log.info("worker started (profile %s)", settings.profile or "default")
     run([transcription, ConversationStage(sessions, settings.conversation)], stop, settings.window.poll_s)

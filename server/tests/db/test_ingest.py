@@ -149,6 +149,33 @@ def test_a_muted_device_is_told_so_and_its_audio_discarded(client: TestClient, s
     assert count_rows(session, "chunks") == 0
 
 
+def test_a_muted_pin_learns_that_it_was_unmuted(client: TestClient, session: Session) -> None:
+    session.add(Device(id="pin-a1b2c3", muted=True))
+    session.commit()
+    headers = {name: HEADERS[name] for name in ("Authorization", "X-Relay-Id", "X-Device-Id")}
+    answer = client.get("/ingest", headers=headers | {"X-Battery-Mv": "3900"}).json()
+    assert (answer["mute"], answer["sleep_s"]) == (True, None)
+    assert answer["server_time_ms"] > 0
+    device = session.scalars(select(Device)).one()
+    session.refresh(device)
+    assert (device.battery_mv, device.relay_id) == (3900, "relay-laptop")
+    assert device.last_seen_at is not None
+
+    device.muted, device.sleep_until = False, datetime.now(UTC) + timedelta(hours=1)
+    session.commit()
+    answer = client.get("/ingest", headers=headers).json()
+    assert answer["mute"] is False
+    assert 3500 < answer["sleep_s"] <= 3600
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [({"Authorization": "Bearer other"}, 401), ({"X-Relay-Id": ""}, 401), ({"X-Device-Id": "bad id"}, 400)],
+)
+def test_asking_needs_the_relay_token_and_a_device(client: TestClient, change: dict[str, str], code: int) -> None:
+    assert client.get("/ingest", headers=HEADERS | change).status_code == code
+
+
 def test_sleep_until_is_passed_on(client: TestClient, session: Session) -> None:
     session.add(Device(id="pin-a1b2c3", sleep_until=datetime.now(UTC) + timedelta(hours=1)))
     session.commit()

@@ -17,7 +17,7 @@ import httpx
 from .config import Config
 from .forward import Forwarder, Unauthorized
 from .link import PinLink
-from .protocol import device_id
+from .protocol import Status, device_id
 from .session import DownloadedChunk, PinCommands, PinSession, SessionError, UnsupportedProtocol
 from .state import RelayState
 
@@ -79,7 +79,7 @@ class Relay:
                 try:
                     session = await self._open()
                     backoff_s, problem = self._first_backoff_s, None
-                    await session.run(self._forward)
+                    await session.run(self._forward, ask=self._ask)
                 except UnsupportedProtocol:
                     raise
                 except (SessionError, _ConnectError) as exc:
@@ -118,6 +118,13 @@ class Relay:
         state.last_start_ms = item.start_epoch_ms
         state.last_settled_ms = _now_ms()
         self._report(state)
+        return commands
+
+    async def _ask(self, device_id: str, status: Status) -> PinCommands | None:
+        commands = await self._forwarder.ask(device_id, status)
+        if commands is not None and self.state.server_problem is not None:
+            self.state.server_problem = None
+            self._report(self.state)
         return commands
 
     # -- state for `relay status` ---------------------------------------------------------------------------------

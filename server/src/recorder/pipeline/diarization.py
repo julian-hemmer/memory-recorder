@@ -1,6 +1,7 @@
 """Who speaks when: pyannote on a window's audio, then each word of the transcript goes to a speaker.
 
 Speakers are numbered within one window (`utterances.speaker_slot`): slot 0 of the next window can be someone else.
+voices.py compares their embeddings to find who they are.
 """
 
 from __future__ import annotations
@@ -9,10 +10,12 @@ import logging
 import os
 import time
 import warnings
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from itertools import groupby
 from typing import Any, Protocol
+
+import numpy as np
 
 from ..config import DiarizationCfg
 from .stt import SAMPLE_RATE, Audio, Sentence, Word
@@ -29,8 +32,27 @@ class Turn:
     slot: int
 
 
+@dataclass(frozen=True)
+class Speaker:
+    """One of the voices in the audio. The embedding is a vector that is close to others of the same person."""
+
+    slot: int
+    speech_s: float
+    embedding: list[float]
+
+
+@dataclass(frozen=True)
+class Diarization:
+    turns: list[Turn]
+    speakers: list[Speaker] = field(default_factory=list)  # without those whose voice could not be analysed
+
+
 class Diarizer(Protocol):
-    def diarize(self, audio: Audio) -> list[Turn]: ...
+    @property
+    def model(self) -> str:
+        """Only embeddings of the same model can be compared."""
+
+    def diarize(self, audio: Audio) -> Diarization: ...
 
 
 def closest_slot(start_s: float, end_s: float, turns: Sequence[Turn]) -> int:
@@ -79,11 +101,24 @@ def assign_speakers(sentences: Sequence[Sentence], turns: Sequence[Turn]) -> lis
     return [piece for sentence in sentences for piece in split_by_speaker(sentence, turns)]
 
 
+def speakers_of(turns: Sequence[Turn], embeddings: Mapping[int, Any]) -> list[Speaker]:
+    """`embeddings` by slot. pyannote gives zeros or NaN for a voice it heard too little of."""
+    return [
+        Speaker(slot, sum(turn.end_s - turn.start_s for turn in turns if turn.slot == slot), embedding.tolist())
+        for slot, embedding in sorted(embeddings.items())
+        if np.isfinite(embedding).all() and np.any(embedding)
+    ]
+
+
 class PyannoteDiarizer:
     def __init__(self, cfg: DiarizationCfg, handoff: bool = False) -> None:
         self.cfg = cfg
         self.handoff = handoff  # leave the GPU to the other models between two windows
         self._pipeline: Any = None
+
+    @property
+    def model(self) -> str:
+        return self.cfg.pipeline
 
     def load(self) -> None:
         """Downloads the model the first time (into HF_HOME, with HF_TOKEN), then never uses the network again."""
@@ -112,7 +147,7 @@ class PyannoteDiarizer:
         self._pipeline = pipeline
         log.info("%s loaded in %.1f s", self.cfg.pipeline, time.monotonic() - started)
 
-    def diarize(self, audio: Audio) -> list[Turn]:
+    def diarize(self, audio: Audio) -> Diarization:
         self.load()
         import torch
 
@@ -129,11 +164,17 @@ class PyannoteDiarizer:
                 self._move(self._pipeline, "cpu")
                 torch.cuda.empty_cache()
         slots: dict[str, int] = {}  # numbered in the order they first speak
-        return [
+        turns = [
             Turn(segment.start, segment.end, slots.setdefault(speaker, len(slots)))
             # "exclusive": one speaker at a time, since a word of the transcript has only one
             for segment, _, speaker in output.exclusive_speaker_diarization.itertracks(yield_label=True)
         ]
+        embeddings = {
+            slots[speaker]: embedding
+            for speaker, embedding in zip(output.speaker_diarization.labels(), output.speaker_embeddings, strict=True)
+            if speaker in slots  # otherwise only heard while someone else spoke louder
+        }
+        return Diarization(turns, speakers_of(turns, embeddings))
 
     def _move(self, pipeline: Any, device: str) -> None:
         import torch

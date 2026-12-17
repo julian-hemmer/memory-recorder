@@ -22,9 +22,19 @@ class SpoolFullError(Exception):
 
 
 @dataclass(frozen=True)
-class ChunkMeta:
+class Contact:
+    """A relay in touch with a pin, and what the pin last said about itself. None: not sent."""
+
     relay_id: str
     device_id: str
+    battery_mv: int | None = None
+    dropped_chunks: int | None = None
+    buffer_ready: int | None = None
+
+
+@dataclass(frozen=True)
+class ChunkMeta:
+    contact: Contact
     boot_id: str
     seq: int
     starts_at: datetime
@@ -32,9 +42,18 @@ class ChunkMeta:
     sample_rate: int
     n_samples: int
     gap_before: bool
-    battery_mv: int | None = None
-    dropped_chunks: int | None = None
-    buffer_ready: int | None = None
+
+    @property
+    def device_id(self) -> str:
+        return self.contact.device_id
+
+
+@dataclass(frozen=True)
+class Wanted:
+    """What the web UI asks of the pin."""
+
+    mute: bool
+    sleep_s: int | None
 
 
 @dataclass(frozen=True)
@@ -58,12 +77,19 @@ class Ingestor:
         self.spool_max_bytes = spool_max_bytes
         self.timezone = timezone
 
+    def wanted(self, contact: Contact) -> Wanted:
+        """For a muted pin: it sends no chunk whose answer could tell that it was unmuted."""
+        now = datetime.now(UTC)
+        with self.sessions.begin() as session:
+            muted, sleep_until = self._touch_device(session, contact, now)
+        return Wanted(mute=muted, sleep_s=sleep_seconds(sleep_until, now))
+
     def store(self, meta: ChunkMeta, body: bytes) -> IngestResult:
         """Record the chunk and spool its audio. Once this returns, the relay may ACK the chunk to the pin."""
         now = datetime.now(UTC)
         # Its own transaction: the device was in contact even when the chunk is then refused.
         with self.sessions.begin() as session:
-            muted, sleep_until = self._touch_device(session, meta, now)
+            muted, sleep_until = self._touch_device(session, meta.contact, now)
 
         def result(*, accepted: bool, dup: bool) -> IngestResult:
             return IngestResult(accepted=accepted, dup=dup, mute=muted, sleep_s=sleep_seconds(sleep_until, now))
@@ -93,17 +119,17 @@ class Ingestor:
             raise
         return result(accepted=True, dup=False)
 
-    def _touch_device(self, session: Session, meta: ChunkMeta, now: datetime) -> tuple[bool, datetime | None]:
+    def _touch_device(self, session: Session, contact: Contact, now: datetime) -> tuple[bool, datetime | None]:
         telemetry = {
-            "battery_mv": meta.battery_mv,
-            "dropped_chunks": meta.dropped_chunks,
-            "buffer_ready": meta.buffer_ready,
+            "battery_mv": contact.battery_mv,
+            "dropped_chunks": contact.dropped_chunks,
+            "buffer_ready": contact.buffer_ready,
         }
-        values = {"relay_id": meta.relay_id, "last_seen_at": now}
+        values = {"relay_id": contact.relay_id, "last_seen_at": now}
         values |= {name: value for name, value in telemetry.items() if value is not None}
         statement = (
             insert(Device)
-            .values(id=meta.device_id, **values)
+            .values(id=contact.device_id, **values)
             .on_conflict_do_update(index_elements=[Device.id], set_=values)
             .returning(Device.muted, Device.sleep_until)
         )
