@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from recorder.pipeline.diarization import Turn, assign_speakers
+import numpy as np
+
+from recorder.pipeline.diarization import Speaker, Turn, assign_speakers, speakers_of
 from recorder.pipeline.stt import Sentence, Word
 
 TURNS = [Turn(0, 2, slot=0), Turn(2, 4, slot=1), Turn(6, 8, slot=0)]
@@ -52,3 +54,8 @@ def test_a_sentence_without_words_is_not_cut() -> None:
 def test_nobody_was_heard() -> None:
     sentence = say("Bonjour", 1)
     assert assign_speakers([sentence], []) == [sentence]
+
+
+def test_a_speaker_without_a_usable_embedding_is_left_out() -> None:
+    embeddings = {1: np.array([0.0, 1.0]), 0: np.array([1.0, 0.0]), 2: np.zeros(2), 3: np.array([np.nan, 1.0])}
+    assert speakers_of(TURNS, embeddings) == [Speaker(0, 4, [1.0, 0.0]), Speaker(1, 2, [0.0, 1.0])]

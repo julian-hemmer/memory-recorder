@@ -22,7 +22,7 @@
 4. **Ingest** ([ingest protocol](protocol/ingest.md)): the server deduplicates on (device, boot, seq), stores the
    chunk in a RAM-only spool (tmpfs, `noswap`) and groups chunks into windows of a few minutes.
 5. **Transcription and speakers** (worker): faster-whisper (French, word timestamps) and pyannote diarisation on
-   each window; an embedding per speaker turn is matched against known **voices** in pgvector. Unknown voices
+   each window; one embedding per speaker of the window is matched against known **voices** in pgvector. Unknown voices
    become "Unknown #N" and are clustered across conversations. Then the window's audio is deleted.
 6. **Names**: the LLM spots people being addressed or introduced ("Salut Marc", "je te présente Julie"). Each cue
    is evidence for the voice that answers; evidence accumulates across conversations and a name is *suggested*

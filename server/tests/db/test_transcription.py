@@ -15,12 +15,12 @@ from recorder.audio.codecs import encode_ima_adpcm
 from recorder.audio.spool import Spool
 from recorder.config import WindowCfg
 from recorder.db import create_session_factory
-from recorder.db.models import Chunk, Device, Recording, Utterance, Window
-from recorder.pipeline.diarization import Turn
+from recorder.db.models import Chunk, Device, Recording, Utterance, Voice, VoiceEmbedding, Window
+from recorder.pipeline.diarization import Diarization, Speaker, Turn
 from recorder.pipeline.stt import Audio, Sentence, Word
 from recorder.pipeline.transcription import TranscriptionStage
 
-from .factories import at, count_rows, make_device, make_recording
+from .factories import at, count_rows, make_device, make_recording, unit_vector
 
 RATE = 16_000
 CFG = WindowCfg(length_s=3, max_gap_s=30, idle_flush_s=120, max_attempts=2, retry_delay_s=60, lease_s=600)
@@ -45,16 +45,19 @@ class FakeStt:
 
 
 class FakeDiarizer:
+    model = "fake"
+
     def __init__(self) -> None:
         self.heard: list[Audio] = []
         self.turns = [Turn(0, 3, slot=0)]
+        self.speakers: list[Speaker] = []
         self.error: Exception | None = None
 
-    def diarize(self, audio: Audio) -> list[Turn]:
+    def diarize(self, audio: Audio) -> Diarization:
         self.heard.append(audio)
         if self.error:
             raise self.error
-        return self.turns
+        return Diarization(self.turns, self.speakers)
 
 
 class Setup:
@@ -342,3 +345,33 @@ def test_speakers_are_not_looked_for_when_nothing_was_said(setup: Setup) -> None
     setup.stage.step()
     assert setup.diarizer.heard == []
     assert setup.window().status == "done"
+
+
+def test_a_speaker_is_recognised_in_the_next_window(setup: Setup) -> None:
+    setup.stt.sentences = [DIALOGUE]
+    setup.diarizer.turns = [Turn(0, 1, slot=0), Turn(1, 3, slot=1)]
+    anna, bob = unit_vector(4, 0), unit_vector(4, 1)
+    setup.diarizer.speakers = [Speaker(0, 60, anna), Speaker(1, 50, bob)]
+    setup.add(0, 1, 2)
+    setup.stage.step()
+    setup.diarizer.speakers = [Speaker(0, 60, bob), Speaker(1, 50, anna)]
+    setup.add(3, 4, 5)
+    setup.stage.step()
+    voices = setup.session.scalars(select(Utterance.voice_id).order_by(Utterance.starts_at)).all()
+    assert voices[0] is not None
+    assert voices == [voices[0], voices[1], voices[1], voices[0]]
+    assert voices[0] != voices[1]
+    assert set(setup.session.scalars(select(VoiceEmbedding.model))) == {"fake"}
+
+
+def test_no_voice_is_learned_from_a_window_taken_over(setup: Setup) -> None:
+    setup.add(0, 1, 2)
+    setup.diarizer.speakers = [Speaker(0, 60, unit_vector(4, 0))]
+
+    def taken_over() -> None:
+        setup.expire_lease()
+        assert setup.stage.claim() is not None
+
+    setup.stt.meanwhile = taken_over
+    setup.stage.step()
+    assert setup.session.scalars(select(Voice)).all() == []
