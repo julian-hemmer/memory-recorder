@@ -15,9 +15,11 @@ from .. import __version__
 from ..audio.spool import Spool
 from ..config import SERVER_DIR, Settings, get_settings
 from ..db import create_db_engine, create_session_factory
+from ..devices import Devices
 from ..ingest import Ingestor
 from ..timeline import Timeline
 from .auth import install_login
+from .devices import devices_router
 from .ingest import ingest_router
 from .timeline import timeline_router
 
@@ -49,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=web_dir() / "static"), name="static")
     install_login(app, settings, templates)
     app.include_router(ingest_router(settings, ingestor))
+    app.include_router(devices_router(templates, Devices(sessions), settings.app.timezone))
     app.include_router(timeline_router(templates, Timeline(sessions), settings.app.timezone))
 
     @app.get("/healthz")

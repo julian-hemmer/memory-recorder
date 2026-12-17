@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Boîtier · memory-recorder{% endblock %}
+{% block content %}
+{% include "_refresh.html" %}
+<h1>Boîtier</h1>
+{% for device in devices %}
+{% set info = device.info %}
+<article>
+  <header>
+    <strong>{{ info.id }}</strong>
+    {% if info.muted %}<mark>en sourdine</mark>
+    {% elif device.sleep_until %}<mark>en veille</mark>
+    {% elif device.in_touch %}<ins>enregistre</ins>
+    {% else %}<mark>hors de portée</mark>{% endif %}
+  </header>
+  <dl>
+    <dt>Dernier contact</dt>
+    <dd>{% if device.last_seen %}{{ french_ago(device.ago) }} ({{ device.last_seen.strftime("%d/%m %H:%M") }}){% else %}jamais{% endif %}</dd>
+    <dt>Batterie</dt>
+    <dd>{{ volts(info.battery_mv) }}{% if device.low_battery %} <mark>faible</mark>{% endif %}</dd>
+    <dt>Tampon du boîtier</dt>
+    <dd>{% if info.buffer_ready is none %}inconnu{% else %}{{ info.buffer_ready }} morceau{{ "x" if info.buffer_ready > 1 }} en attente d'envoi{% endif %}</dd>
+    <dt>Morceaux perdus</dt>
+    <dd>{% if info.dropped_chunks is none %}inconnu{% else %}{{ info.dropped_chunks }} depuis le démarrage du boîtier{% endif %}</dd>
+    {% if info.firmware_version %}<dt>Firmware</dt><dd>{{ info.firmware_version }}</dd>{% endif %}
+  </dl>
+  <form method="post" action="/devices/{{ info.id }}/mute">
+    <input type="hidden" name="muted" value="{{ 0 if info.muted else 1 }}">
+    <button type="submit" class="{{ 'secondary' if info.muted else 'outline' }}">{{ "Reprendre l'enregistrement" if info.muted else "Mettre en sourdine" }}</button>
+  </form>
+  <form method="post" action="/devices/{{ info.id }}/sleep">
+    {% if device.sleep_until %}
+    <p>Veille programmée jusqu'à {{ device.sleep_until.strftime("%H:%M") }}.</p>
+    <button type="submit" name="cancel" value="1" class="outline secondary">Annuler la veille</button>
+    {% else %}
+    <fieldset role="group">
+      <input type="time" name="until" required aria-label="Dormir jusqu'à">
+      <button type="submit" class="outline">Dormir jusqu'à</button>
+    </fieldset>
+    {% endif %}
+  </form>
+</article>
+{% else %}
+<p>Aucun boîtier ne s'est encore manifesté. Il apparaît ici dès que le relais envoie son premier morceau d'audio.</p>
+{% endfor %}
+{% endblock %}
