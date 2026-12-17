@@ -12,7 +12,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -21,13 +21,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..config import Settings
+from .forms import read_form
 
 log = logging.getLogger(__name__)
 
 COOKIE = "session"
 PUBLIC_PATHS = {"/login", "/healthz", "/ingest"}
 PUBLIC_PREFIXES = ("/static/",)
-MAX_FORM_BYTES = 4096
 PRIVATE = {"Cache-Control": "no-store"}
 VERSION = "v1"
 
@@ -147,14 +147,9 @@ def install_login(app: FastAPI, settings: Settings, templates: Jinja2Templates) 
 
     @router.post("/login")
     async def login(request: Request) -> Response:
-        body = bytearray()
-        async for part in request.stream():
-            body += part
-            if len(body) > MAX_FORM_BYTES:
-                return Response(status_code=413)
-        fields = parse_qs(body.decode("utf-8", "replace"))
-        password = fields.get("password", [""])[0]
-        next_path = safe_next(fields.get("next", ["/"])[0])
+        fields = await read_form(request)
+        password = fields.get("password", "")
+        next_path = safe_next(fields.get("next", "/"))
         client = client_of(request)
         if limiter.blocked(client):
             log.warning("login refused for %s: too many failures", client)

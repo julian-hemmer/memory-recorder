@@ -11,6 +11,7 @@ Run it with the server: `cd server && uv run uvicorn recorder.api.main:app --rel
 | URL | Template | Shows |
 |---|---|---|
 | `/login` (POST: log in), `/logout` (POST) | `login.html` | the password form; every other page redirects here without a session ([server/README.md](../server/README.md#web-ui-login)) |
+| `/devices` (POST `/devices/{id}/mute`, `/devices/{id}/sleep`) | `devices.html` | whether the pin is recording and in touch (last seen, battery, buffer, dropped chunks), a mute toggle and "sleep until HH:MM"; the relay passes both on with the next `/ingest` answer |
 | `/`, `/?day=2026-12-16` | `day.html` | the conversations of a day (today by default), with a day picker |
 | `/conversations/{id}` | `conversation.html` | the transcript of one conversation; speakers are `?` until M2 |
 
