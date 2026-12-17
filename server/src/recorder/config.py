@@ -73,6 +73,9 @@ class ConversationCfg(_Cfg):
 class DiarizationCfg(_Cfg):
     enabled: bool = True
     pipeline: str = "pyannote/speaker-diarization-community-1"
+    device: Literal["cpu", "cuda"] = "cpu"
+    cpu_threads: int = 8
+    batch_size: int = 1
     min_speakers: int = 1
     max_speakers: int = 8
 

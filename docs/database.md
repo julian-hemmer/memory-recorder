@@ -88,6 +88,9 @@ A window covers consecutive `seq` only. `offset_map` lists the pieces of audio t
 (`{"sample": first sample in the window's audio, "starts_at": real time}`), and `utterances.words` holds
 `{"word", "start", "end"}` in seconds from the utterance's `starts_at`.
 
+`utterances.speaker_slot` numbers the speakers of one window in the order they first speak: the same slot in two windows
+is not the same person. It is null when the speakers could not be told apart.
+
 ## Conversations
 
 `utterances.segment_id` is null until the worker puts the utterance into a conversation (`pipeline/conversations.py`,

@@ -16,6 +16,7 @@ from recorder.audio.spool import Spool
 from recorder.config import WindowCfg
 from recorder.db import create_session_factory
 from recorder.db.models import Chunk, Device, Recording, Utterance, Window
+from recorder.pipeline.diarization import Turn
 from recorder.pipeline.stt import Audio, Sentence, Word
 from recorder.pipeline.transcription import TranscriptionStage
 
@@ -43,6 +44,19 @@ class FakeStt:
         return self.sentences
 
 
+class FakeDiarizer:
+    def __init__(self) -> None:
+        self.heard: list[Audio] = []
+        self.turns = [Turn(0, 3, slot=0)]
+        self.error: Exception | None = None
+
+    def diarize(self, audio: Audio) -> list[Turn]:
+        self.heard.append(audio)
+        if self.error:
+            raise self.error
+        return self.turns
+
+
 class Setup:
     """One recording whose chunks last one second."""
 
@@ -50,7 +64,8 @@ class Setup:
         self.session = session
         self.spool = Spool(root)
         self.stt = FakeStt()
-        self.stage = TranscriptionStage(create_session_factory(engine), self.spool, self.stt, CFG)
+        self.diarizer = FakeDiarizer()
+        self.stage = TranscriptionStage(create_session_factory(engine), self.spool, self.stt, CFG, self.diarizer)
         self.recording = make_recording(session, make_device(session))
         session.commit()
 
@@ -292,3 +307,38 @@ def test_devices_are_planned_separately(setup: Setup) -> None:
     setup.recording = make_recording(setup.session, other)
     setup.add(2)
     assert setup.stage.step() is False
+
+
+DIALOGUE = Sentence("Ça va ? Oui.", 0.5, 2, words=[Word("Ça", 0.5, 0.7), Word("va ?", 0.7, 0.9), Word("Oui.", 1.5, 2)])
+
+
+def test_an_utterance_has_one_speaker(setup: Setup) -> None:
+    setup.add(0, 1, 2)
+    setup.stt.sentences = [DIALOGUE]
+    setup.diarizer.turns = [Turn(0, 1, slot=0), Turn(1, 3, slot=1)]
+    setup.stage.step()
+    question, answer = setup.session.scalars(select(Utterance).order_by(Utterance.starts_at))
+    assert (question.text, question.speaker_slot, question.ends_at) == ("Ça va ?", 0, at(0.9))
+    assert (answer.text, answer.speaker_slot, answer.starts_at, answer.ends_at) == ("Oui.", 1, at(1.5), at(2))
+    assert answer.words == [{"word": "Oui.", "start": 0.0, "end": 0.5}]
+
+
+def test_the_transcript_is_kept_when_the_speakers_cannot_be_found(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    setup.add(0, 1, 2)
+    setup.stt.sentences = [DIALOGUE]
+    setup.diarizer.error = OSError("gated model")
+    setup.stage.step()
+    assert setup.window().status == "done"
+    utterance = setup.session.scalars(select(Utterance)).one()
+    assert (utterance.text, utterance.speaker_slot) == ("Ça va ? Oui.", None)
+    assert "gated model" in caplog.text
+
+
+def test_speakers_are_not_looked_for_when_nothing_was_said(setup: Setup) -> None:
+    setup.add(0, 1, 2)
+    setup.stt.sentences = []
+    setup.stage.step()
+    assert setup.diarizer.heard == []
+    assert setup.window().status == "done"

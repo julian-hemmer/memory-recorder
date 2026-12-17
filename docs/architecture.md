@@ -43,6 +43,6 @@
 ## Machines
 
 The server code is the same everywhere; machine differences live in config profiles
-(`server/config/profiles/`): `laptop-cpu` (development, CPU only) and `home-gpu` (NVIDIA, 8 GB VRAM: Whisper and
-the LLM take turns on the GPU). See [ADR 0001](adr/0001-monorepo-and-conventions.md) and the other
+(`server/config/profiles/`): `laptop-cpu` (development, CPU only) and `home-gpu` (NVIDIA, 8 GB VRAM: Whisper,
+pyannote and the LLM take turns on the GPU). See [ADR 0001](adr/0001-monorepo-and-conventions.md) and the other
 [decision records](adr/) for the reasons behind these choices.

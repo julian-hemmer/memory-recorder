@@ -13,6 +13,7 @@ from .audio.spool import Spool
 from .config import get_settings
 from .db import create_db_engine, create_session_factory
 from .pipeline.conversations import ConversationStage
+from .pipeline.diarization import PyannoteDiarizer
 from .pipeline.stt import WhisperTranscriber
 from .pipeline.transcription import TranscriptionStage, describe
 
@@ -54,8 +55,9 @@ def main() -> None:
     transcription = TranscriptionStage(
         sessions,
         Spool(Path(settings.ingest.spool_dir)),
-        WhisperTranscriber(settings.stt),
+        WhisperTranscriber(settings.stt, settings.gpu.handoff),
         settings.window,
+        PyannoteDiarizer(settings.diarization, settings.gpu.handoff) if settings.diarization.enabled else None,
     )
     log.info("worker started (profile %s)", settings.profile or "default")
     run([transcription, ConversationStage(sessions, settings.conversation)], stop, settings.window.poll_s)

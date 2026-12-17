@@ -22,7 +22,7 @@ The transcription worker is a second process, with its own dependencies. Both mu
 
 ```bash
 export RECORDER__INGEST__SPOOL_DIR=/dev/shm/recorder-spool     # RAM, never a directory on a disk
-uv run --extra worker python -m recorder.worker                # downloads the Whisper model the first time
+uv run --extra worker --extra cpu python -m recorder.worker    # downloads the models the first time
 ```
 
 To send it audio without a pin, use [`relay send`](../relay/README.md#send-an-audio-file-without-a-pin).
@@ -45,6 +45,25 @@ STT_VOCABULARY=[EIP, ESP32, claqué au sol]
 This is a hint, not a rule. Only add words that come out wrong: a long list is cut, and can make Whisper write a listed
 word that was not said. It only applies to new audio, since the audio is deleted once transcribed.
 
+### Who speaks
+
+pyannote finds who speaks when in each window, and utterances are cut where the speaker changes. Its model is free, but
+its authors want to know who downloads it:
+
+1. Accept the conditions of
+   [speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) on Hugging Face.
+2. Create an [access token](https://huggingface.co/settings/tokens) of type "Read", and put it in `.env` as `HF_TOKEN`.
+
+The token is only used for the first download; after that the worker does not contact Hugging Face for this model.
+pyannote's usage statistics are turned off. Without the model, transcription goes on without speakers, and the worker
+logs the reason. To turn this step off: `RECORDER__DIARIZATION__ENABLED=false`.
+
+On a CPU this takes about as long as Whisper (on the development laptop: 1 min for 4 min of audio). Set
+`diarization.cpu_threads` to the number of fast cores: with slower ones added, it took twice as long.
+
+Speakers are only numbered within a window (`utterances.speaker_slot`): recognising the same person from one window to
+the next comes with #23, and their names in the web UI with #32.
+
 ## Database
 
 PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv run alembic upgrade head` (it reads
@@ -63,6 +82,7 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `src/recorder/timeline.py` | the conversations of a day and their transcripts, for the web UI |
 | `src/recorder/worker.py` | the worker process: `python -m recorder.worker` |
 | `src/recorder/pipeline/transcription.py` | windows from the spool to utterances: plan, claim, transcribe, retry, delete the audio |
+| `src/recorder/pipeline/diarization.py` | pyannote: who speaks when; cuts sentences where the speaker changes |
 | `src/recorder/pipeline/conversations.py` | utterances to conversations, on silences and length |
 | `src/recorder/pipeline/stt.py` | faster-whisper and the hallucination filters |
 | `src/recorder/audio/windows.py` | groups chunks into windows; maps audio offsets to real time |

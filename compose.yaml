@@ -23,7 +23,7 @@ services:
       db:
         condition: service_healthy
 
-  # Transcribes the spooled audio. Downloads the Whisper model (about 1.6 GB) the first time.
+  # Transcribes the spooled audio and finds who speaks. Downloads the models (about 1.6 GB) the first time.
   worker:
     build:
       context: .
@@ -33,6 +33,7 @@ services:
       RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
       DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
       RECORDER__STT__VOCABULARY: ${STT_VOCABULARY:-[]}
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - spool:/spool
       - models:/models

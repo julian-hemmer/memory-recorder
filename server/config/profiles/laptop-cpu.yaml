@@ -3,3 +3,5 @@ stt:
   device: cpu
   compute_type: int8
   cpu_threads: 12
+diarization:
+  cpu_threads: 12              # with all 16 cores, the slowest ones hold the others back
