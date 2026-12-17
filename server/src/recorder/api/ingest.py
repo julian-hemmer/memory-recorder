@@ -1,4 +1,4 @@
-"""POST /ingest: one chunk of audio from a relay (docs/protocol/ingest.md)."""
+"""/ingest, for relays: POST one chunk of audio, GET what a muted pin should do (docs/protocol/ingest.md)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from starlette.datastructures import Headers
 
 from ..audio.codecs import ADPCM_SAMPLES_PER_BLOCK, CODECS, CodecError, n_samples
 from ..config import Settings
-from ..ingest import ChunkMeta, Ingestor, SpoolFullError
+from ..ingest import ChunkMeta, Contact, Ingestor, SpoolFullError
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,12 @@ MAX_START_MS = 4_102_444_800_000  # 2100-01-01
 class IngestResponse(BaseModel):
     accepted: bool
     dup: bool
+    mute: bool
+    sleep_s: int | None
+    server_time_ms: int
+
+
+class WantedResponse(BaseModel):
     mute: bool
     sleep_s: int | None
     server_time_ms: int
@@ -77,6 +83,16 @@ def telemetry(headers: Headers, name: str) -> int | None:
     return int(value)
 
 
+def parse_contact(headers: Headers, relay_id: str) -> Contact:
+    return Contact(
+        relay_id=relay_id,
+        device_id=matching(headers, "X-Device-Id", ID),
+        battery_mv=telemetry(headers, "X-Battery-Mv"),
+        dropped_chunks=telemetry(headers, "X-Dropped-Chunks"),
+        buffer_ready=telemetry(headers, "X-Buffer-Ready"),
+    )
+
+
 def parse_meta(headers: Headers, relay_id: str, sample_rate: int) -> ChunkMeta:
     codec = headers.get("x-codec")
     if codec not in CODECS:
@@ -84,8 +100,7 @@ def parse_meta(headers: Headers, relay_id: str, sample_rate: int) -> ChunkMeta:
     if integer(headers, "X-Sample-Rate", INT32_MAX) != sample_rate:
         raise bad_request(f"X-Sample-Rate must be {sample_rate}")
     return ChunkMeta(
-        relay_id=relay_id,
-        device_id=matching(headers, "X-Device-Id", ID),
+        contact=parse_contact(headers, relay_id),
         boot_id=matching(headers, "X-Boot-Id", BOOT_ID),
         seq=integer(headers, "X-Seq", INT32_MAX),
         starts_at=datetime.fromtimestamp(integer(headers, "X-Start-Ms", MAX_START_MS) / 1000, UTC),
@@ -93,9 +108,6 @@ def parse_meta(headers: Headers, relay_id: str, sample_rate: int) -> ChunkMeta:
         sample_rate=sample_rate,
         n_samples=integer(headers, "X-Samples", INT32_MAX, minimum=1),
         gap_before=headers.get("x-gap-before") == "1",
-        battery_mv=telemetry(headers, "X-Battery-Mv"),
-        dropped_chunks=telemetry(headers, "X-Dropped-Chunks"),
-        buffer_ready=telemetry(headers, "X-Buffer-Ready"),
     )
 
 
@@ -122,6 +134,12 @@ async def read_body(request: Request, limit: int) -> bytes:
 
 def ingest_router(settings: Settings, ingestor: Ingestor) -> APIRouter:
     router = APIRouter()
+
+    @router.get("/ingest")
+    def wanted(request: Request) -> WantedResponse:
+        relay_id = authenticate(request.headers, settings.secrets.relay_tokens)
+        result = ingestor.wanted(parse_contact(request.headers, relay_id))
+        return WantedResponse(mute=result.mute, sleep_s=result.sleep_s, server_time_ms=time.time_ns() // 1_000_000)
 
     @router.post("/ingest")
     async def ingest(request: Request) -> IngestResponse:
