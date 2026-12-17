@@ -8,7 +8,7 @@ import pytest
 from relay import protocol as p
 from relay.fake_pin import FakePin
 from relay.link import FakePinLink, FrameFault
-from relay.session import DownloadedChunk, PinDisconnected, PinSession, SessionError, UnsupportedProtocol
+from relay.session import DownloadedChunk, PinCommands, PinDisconnected, PinSession, SessionError, UnsupportedProtocol
 
 ADPCM_10S = bytes(range(256)) * 317
 SAMPLES_10S = 317 * 505
@@ -213,3 +213,59 @@ async def test_pin_restart_starts_again_from_seq_0() -> None:
     await asyncio.wait_for(task, 5)
     assert sink.seqs == [0, 1, 0]
     assert sink.chunks[2].chunk.header.boot_id == 0x12345678
+
+
+class Wishes:
+    """What the server answers while the pin is muted. Stops the session after `count` questions."""
+
+    def __init__(self, *answers: PinCommands | None) -> None:
+        self.answers = list(answers)
+        self.asked = 0
+        self.stop = asyncio.Event()
+
+    async def __call__(self, device_id: str, status: p.Status) -> PinCommands | None:
+        self.asked += 1
+        answer = self.answers.pop(0)
+        if not self.answers:
+            self.stop.set()
+        return answer
+
+
+async def test_a_muted_pin_is_unmuted_without_sending_a_chunk() -> None:
+    pin = pin_with(0)
+    pin.state = p.State.MUTED
+    link = FakePinLink(pin)
+    wishes = Wishes(PinCommands(mute=True), None, PinCommands(mute=False))
+    sess = session(link, muted_poll_s=0.01)
+    await asyncio.wait_for(sess.run(Collector(1), ask=wishes, stop=wishes.stop), 5)
+    assert pin.state is p.State.RECORDING
+    assert [r for r in link.requests if r[0] == p.Opcode.MUTE] == [p.mute_request(False)]
+
+
+async def test_a_muted_pin_can_be_put_to_sleep() -> None:
+    pin = pin_with(0)
+    pin.state = p.State.MUTED
+    wishes = Wishes(PinCommands(mute=True, sleep_s=60))
+    await asyncio.wait_for(session(FakePinLink(pin)).run(Collector(1), ask=wishes, stop=wishes.stop), 5)
+    assert pin.sleep_s == 60
+
+
+async def test_the_server_is_asked_at_a_steady_pace_even_if_the_pin_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    pin = pin_with(0)
+    pin.state = p.State.MUTED
+    answer = pin.write_control
+    monkeypatch.setattr(pin, "write_control", lambda r: answer(r if r[0] == p.Opcode.GET else r[:1]))
+    wishes = Wishes(*[PinCommands(mute=False, sleep_s=60)] * 1000)
+    task = asyncio.create_task(session(FakePinLink(pin), muted_poll_s=0.05).run(Collector(1), ask=wishes))
+    await asyncio.sleep(0.2)
+    task.cancel()
+    await asyncio.wait([task])
+    assert 2 <= wishes.asked <= 5
+
+
+async def test_the_server_is_not_asked_while_the_pin_records() -> None:
+    wishes = Wishes()
+    sink = Collector(2)
+    sess = session(FakePinLink(pin_with(2)), idle_timeout_s=0.01)
+    await asyncio.wait_for(sess.run(sink, ask=wishes, stop=sink.stop), 5)
+    assert wishes.asked == 0

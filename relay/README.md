@@ -79,7 +79,7 @@ Coming next (see the issues labelled `area:relay`): pairing, a systemd user serv
 | `fake_pin.py` | an in-memory pin that follows the protocol, to test the relay (and the server) without hardware |
 | `ble.py` | scanning (bleak) |
 | `link.py` | `PinLink`: the GATT link to one pin, over BlueZ (`BleakPinLink`) or to the fake pin (`FakePinLink`) |
-| `session.py` | `PinSession`: GET → reassemble → hand over → ACK, then MUTE / SLEEP if the server asks, with retries and the protocol version check |
+| `session.py` | `PinSession`: GET → reassemble → hand over → ACK, then MUTE / SLEEP if the server asks (a muted pin: it asks the server), with retries and the protocol version check |
 | `forward.py` | `Forwarder`: POSTs each chunk to the server's `/ingest`, with retries; tells the session when to ACK |
 | `run.py` | `relay run`: opens a session with the pin again and again, and forwards its chunks |
 | `config.py` | reads `relay.toml` and `relay.token` |

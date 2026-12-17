@@ -19,7 +19,7 @@ from relay.forward import Unauthorized
 from relay.link import BleakPinLink, FakePinLink
 from relay.protocol import State
 from relay.run import Relay
-from relay.session import UnsupportedProtocol
+from relay.session import PinSession, UnsupportedProtocol
 from relay.state import AlreadyRunning, RelayState, StateFile, describe
 
 ADDRESS = "F4:12:FA:01:02:03"
@@ -40,6 +40,7 @@ class World:
         self.links: list[FakePinLink] = []
         self.attempts = 0
         self.answer: Callable[[], httpx.Response] = ok
+        self.muted = True  # what the server says of a pin that is already muted
         self.received: list[tuple[str, int]] = []  # (boot, seq) the server accepted
         self.waits: list[float] = []
         self.reports: list[RelayState] = []
@@ -51,6 +52,8 @@ class World:
             self.pin.record(bytes(256), 505)
 
     def _serve(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return ok(mute=self.muted) if self.answer is ok else self.answer()
         response = self.answer()
         if response.status_code == 200:
             self.received.append((request.headers["X-Boot-Id"], int(request.headers["X-Seq"])))
@@ -176,6 +179,30 @@ async def test_server_down_keeps_the_audio_on_the_pin() -> None:
         world.answer = ok
         await until(lambda: world.pin.status().ready_chunks == 0)
         assert world.state.server_problem is None
+
+
+async def test_unmuted_from_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World()
+    world.pin.state = State.MUTED
+    open_session = world.relay._open
+
+    async def open_fast() -> PinSession:
+        session = await open_session()
+        session.muted_poll_s = 0.01
+        return session
+
+    monkeypatch.setattr(world.relay, "_open", open_fast)
+    async with world.running():
+        world.answer = lambda: httpx.Response(502)
+        await until(lambda: world.state.server_problem == "server answered 502")
+        world.answer = ok
+        await until(lambda: world.state.server_problem is None)
+        assert world.pin.state is State.MUTED
+        world.muted = False
+        await until(lambda: world.pin.state is State.RECORDING)
+        world.record(1)
+        world.links[0].notify_status()
+        await until(lambda: world.state.settled == 1)
 
 
 async def test_refused_token_stops_the_relay() -> None:

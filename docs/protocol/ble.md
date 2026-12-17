@@ -137,7 +137,8 @@ relay                                   pin
 ```
 
 The relay never ACKs a chunk before the server accepted it (`200`, including `dup: true`). The server's `mute`
-and `sleep_s` answers are passed on with `MUTE` and `SLEEP`.
+and `sleep_s` answers are passed on with `MUTE` and `SLEEP`. While the pin is muted there are no chunks, so the relay
+asks the server regularly instead (ingest.md, "Asking without a chunk").
 
 ## Security
 

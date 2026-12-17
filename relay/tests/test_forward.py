@@ -278,3 +278,34 @@ async def test_a_refused_command_does_not_stop_the_audio(monkeypatch: pytest.Mon
     await until(lambda: pin.status().ready_chunks == 0)
     await cancel(task)
     assert opcodes(link).count(p.Opcode.MUTE) == 1
+
+
+def wanted(**fields: object) -> httpx.Response:
+    return httpx.Response(200, json={"mute": True, "sleep_s": None, "server_time_ms": NOW_MS} | fields)
+
+
+async def test_ask_follows_the_ingest_protocol() -> None:
+    server = Server(wanted(mute=False, sleep_s=60))
+    assert await server.forwarder().ask("pin-a1b2c3", item(battery_mv=3900).status) == PinCommands(False, 60)
+    (request,) = server.requests
+    assert (request.method, str(request.url), request.content) == ("GET", "http://server:8000/ingest", b"")
+    expected = {"Authorization": f"Bearer {TOKEN}", "X-Relay-Id": "relay-laptop", "X-Device-Id": "pin-a1b2c3"}
+    expected |= {"X-Battery-Mv": "3900", "X-Dropped-Chunks": "0", "X-Buffer-Ready": "1"}
+    assert {name: request.headers.get(name) for name in expected} == expected
+
+
+async def test_ask_without_an_answer_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    server = Server(
+        httpx.ConnectError("refused"),
+        httpx.ConnectError("refused"),
+        httpx.Response(405),
+        httpx.Response(200, text="hi"),
+    )
+    forwarder = server.forwarder()
+    for _ in range(4):
+        assert await forwarder.ask("pin-a1b2c3", item().status) is None
+    assert server.waits == []  # asking again is up to the session
+    assert len(caplog.records) == 3
+    server.answers = [httpx.Response(401)]
+    with pytest.raises(Unauthorized):
+        await forwarder.ask("pin-a1b2c3", item().status)
