@@ -10,6 +10,8 @@ services:
       RECORDER_PROFILE: ${RECORDER_PROFILE:-laptop-cpu}
       DATABASE_URL: postgresql+psycopg://recorder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recorder
       RELAY_TOKENS: ${RELAY_TOKENS:-}
+      WEB_PASSWORD_HASH: ${WEB_PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

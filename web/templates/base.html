@@ -16,9 +16,12 @@
   <header class="container">
     <nav>
       <ul><li><strong>memory-recorder</strong></li></ul>
+      {% block nav %}
       <ul>
         <li><a href="/">Aujourd'hui</a></li>
+        <li><form method="post" action="/logout" hx-boost="false"><button type="submit" class="outline secondary">Déconnexion</button></form></li>
       </ul>
+      {% endblock %}
     </nav>
   </header>
   <main class="container">

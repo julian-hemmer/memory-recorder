@@ -31,7 +31,24 @@ To send it audio without a pin, use [`relay send`](../relay/README.md#send-an-au
 
 Every tunable is in [`config/base.yaml`](config/base.yaml). Machine profiles in `config/profiles/` override it
 (`RECORDER_PROFILE=laptop-cpu` or `home-gpu`), and `RECORDER__SECTION__KEY=value` environment variables override
-both. Secrets (`DATABASE_URL`, `RELAY_TOKENS`) only come from the environment.
+both. Secrets (`DATABASE_URL`, `RELAY_TOKENS`, `WEB_PASSWORD_HASH`, `SESSION_SECRET`) only come from the
+environment.
+
+### Web UI login
+
+The web UI has one user. Every page asks for the password except `/healthz` and the static files; `/ingest` only
+accepts relay tokens. Make the password's hash, then put the line it prints in `.env`:
+
+```bash
+uv run python -m recorder.passwd      # in server/; asks twice, at least 12 characters
+openssl rand -hex 32                  # a value for SESSION_SECRET
+```
+
+The cookie is `HttpOnly` and `SameSite=Strict`, lasts 30 days (`web.session_days`), and is `Secure` when the request comes
+over HTTPS (or through a proxy that sends `X-Forwarded-Proto: https`). After 5 wrong passwords in 5 minutes from one
+address, that address is refused for the rest of the window (`web.max_login_failures`, `web.login_window_s`). Behind a
+reverse proxy, run uvicorn with `--forwarded-allow-ips` so that the limit is per visitor, not per proxy. Without
+`WEB_PASSWORD_HASH`, nobody can log in.
 
 ### Words that Whisper gets wrong
 
