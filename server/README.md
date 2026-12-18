@@ -44,11 +44,24 @@ uv run python -m recorder.passwd      # in server/; asks twice, at least 12 char
 openssl rand -hex 32                  # a value for SESSION_SECRET
 ```
 
-The cookie is `HttpOnly` and `SameSite=Strict`, lasts 30 days (`web.session_days`), and is `Secure` when the request comes
-over HTTPS (or through a proxy that sends `X-Forwarded-Proto: https`). After 5 wrong passwords in 5 minutes from one
-address, that address is refused for the rest of the window (`web.max_login_failures`, `web.login_window_s`). Behind a
-reverse proxy, run uvicorn with `--forwarded-allow-ips` so that the limit is per visitor, not per proxy. Without
-`WEB_PASSWORD_HASH`, nobody can log in.
+The cookie is `HttpOnly` and `SameSite=Strict`, and lasts 30 days (`web.session_days`). It only holds a random session
+id, signed with `SESSION_SECRET`; the session itself is a row of `web_sessions`, so the server can end it:
+
+- **Logout** deletes the row: a copy of the cookie stops working too.
+- **A new password** (a new `WEB_PASSWORD_HASH`) ends every session opened with the old one.
+- **Everybody out**, for example after losing a laptop: `docker compose exec server recorder sessions revoke`.
+
+`Secure` is added to the cookie when the request came over HTTPS (`web.cookie_secure: auto`), or always/never with
+`always`/`never`. Behind a reverse proxy that ends HTTPS, the server only sees HTTP unless uvicorn trusts the proxy:
+set `FORWARDED_ALLOW_IPS` in `.env` to the proxy's address (it also makes the visitor's address the real one, see
+below), or set `WEB_COOKIE_SECURE=always`. The `X-Forwarded-Proto` header alone is ignored, since anyone can send it.
+
+Guessing the password is slowed down, never blocked outright: per visitor address, 5 attempts in 5 minutes are free
+(`web.free_login_attempts`, `web.login_window_s`), then each wait grows (1 s, 2 s, 4 s… up to `web.max_login_delay_s`,
+30 s), attempts of one address are served one after the other, and one that would wait more than
+`web.max_login_wait_s` (120 s) gets a 429. The right password gets in after the wait, so a stranger who keeps trying
+makes the owner wait, but does not lock them out. Without `FORWARDED_ALLOW_IPS`, every visitor of a proxy is the same
+address, so strangers and the owner share that wait. Without `WEB_PASSWORD_HASH`, nobody can log in.
 
 ### Words that Whisper gets wrong
 
