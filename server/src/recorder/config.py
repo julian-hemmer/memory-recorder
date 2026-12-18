@@ -30,8 +30,11 @@ class AppCfg(_Cfg):
 
 class WebCfg(_Cfg):
     session_days: int = 30
-    max_login_failures: int = 5  # per client address, within `login_window_s`
+    cookie_secure: Literal["auto", "always", "never"] = "auto"  # auto: Secure when the request came over HTTPS
+    free_login_attempts: int = 5  # per client address, within `login_window_s`; each one after that waits longer
     login_window_s: float = 300
+    max_login_delay_s: float = 30  # the wait added by one attempt is at most this
+    max_login_wait_s: float = 120  # an attempt that would wait longer is refused (429)
 
 
 class IngestCfg(_Cfg):

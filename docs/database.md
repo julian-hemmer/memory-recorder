@@ -36,6 +36,7 @@ erDiagram
 | `voices`, `voice_embeddings` | people the system recognises and their voice vectors, each tagged with its model |
 | `name_evidence` | cues such as "Salut Marc" accumulated per voice before a name is suggested |
 | `text_embeddings` | one vector per conversation and model, for semantic search |
+| `web_sessions` | the open logins of the web UI (id, expiry, fingerprint of the password hash); no link to the other tables |
 
 ## Conventions
 

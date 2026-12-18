@@ -1,4 +1,4 @@
-"""The `recorder` command: what the web UI cannot do, or not yet."""
+"""The `recorder` command: what the web UI cannot do, or not yet (voices, web sessions)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy import ScalarSelect, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .api.auth import close_all
 from .config import Settings, get_settings
 from .db import create_db_engine, create_session_factory
 from .db.models import Utterance, Voice, VoiceEmbedding
@@ -66,9 +67,17 @@ def tune_voices(diarizer: Diarizer, settings: Settings, folder: Path, conversati
         )
 
 
+def revoke_sessions(sessions: sessionmaker[Session]) -> None:
+    print(f"{close_all(sessions)} web sessions closed: everybody must log in again")
+
+
 def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="recorder", description=__doc__)
-    voices = parser.add_subparsers(required=True).add_parser("voices", help="the people the system recognises")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("sessions", help="the logins of the web UI").add_subparsers(
+        dest="action", required=True
+    ).add_parser("revoke", help="log everybody out of the web UI (a stolen cookie stops working)")
+    voices = commands.add_parser("voices", help="the people the system recognises")
     actions = voices.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="every voice, with or without a name")
     merging = actions.add_parser("merge", help="two voices are the same person (cannot be undone)")
@@ -85,13 +94,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parse(argv)
     settings = get_settings()
     try:
-        if args.action == "tune":  # needs the model, but no database
+        if args.command == "voices" and args.action == "tune":  # needs the model, but no database
             tune_voices(PyannoteDiarizer(settings.diarization), settings, args.folder, args.conversations, args.length)
             return
         engine = create_db_engine(settings.secrets.database_url)
         try:
             sessions = create_session_factory(engine)
-            if args.action == "list":
+            if args.command == "sessions":
+                revoke_sessions(sessions)
+            elif args.action == "list":
                 list_voices(sessions)
             else:
                 merge_voices(sessions, settings, args.kept, args.other)
