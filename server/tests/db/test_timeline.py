@@ -9,25 +9,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from recorder.api.auth import SessionSigner
-from recorder.api.main import create_app
 from recorder.api.timeline import french_date, french_duration
-from recorder.config import Settings
 from recorder.db.models import Recording, Segment, Utterance
 
 from .factories import make_device, make_recording, make_window
+from .login import log_in, make_client
 
 PARIS = ZoneInfo("Europe/Paris")
 REFRESH = 'hx-trigger="every 60s"'
-SESSION_SECRET = "test-secret"
 
 
 @pytest.fixture
 def client(database_url: URL) -> Iterator[TestClient]:
-    url = database_url.render_as_string(hide_password=False)
-    secrets = {"database_url": url, "session_secret": SESSION_SECRET}
-    with TestClient(create_app(Settings.model_validate({"secrets": secrets}))) as client:
-        client.cookies.set("session", SessionSigner(SESSION_SECRET.encode(), 3600).issue())  # logged in
+    with make_client(database_url) as client:
+        log_in(client)
         yield client
 
 

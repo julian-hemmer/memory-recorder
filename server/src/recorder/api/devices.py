@@ -6,6 +6,7 @@ Both are plain forms (POST, then back to the page), so they work without JavaScr
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -14,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from ..devices import Devices
+from ..devices import DeviceInfo, Devices
 from .forms import read_form
 
 PRIVATE = {"Cache-Control": "no-store"}
@@ -22,6 +23,34 @@ DEVICE_ID = r"^[A-Za-z0-9_-]{1,64}$"
 CLOCK = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
 IN_TOUCH_S = 300  # the relay sends a chunk every ~10 s; a few minutes without one means the link is down
 LOW_BATTERY_MV = 3500
+
+
+@dataclass(frozen=True)
+class DeviceView:
+    """What the template needs to show one pin, worked out once: durations, local times and the state."""
+
+    info: DeviceInfo
+    ago: float | None  # seconds since the last contact
+    last_seen: datetime | None  # local time
+    sleep_until: datetime | None  # local time; None once it has passed
+
+    @classmethod
+    def of(cls, info: DeviceInfo, now: datetime, zone: ZoneInfo) -> DeviceView:
+        asleep = info.sleep_until is not None and info.sleep_until > now
+        return cls(
+            info=info,
+            ago=None if info.last_seen_at is None else (now - info.last_seen_at).total_seconds(),
+            last_seen=None if info.last_seen_at is None else info.last_seen_at.astimezone(zone),
+            sleep_until=info.sleep_until.astimezone(zone) if info.sleep_until is not None and asleep else None,
+        )
+
+    @property
+    def in_touch(self) -> bool:
+        return self.ago is not None and self.ago < IN_TOUCH_S
+
+    @property
+    def low_battery(self) -> bool:
+        return bool(self.info.battery_mv) and (self.info.battery_mv or 0) < LOW_BATTERY_MV
 
 
 def french_ago(seconds: float) -> str:
@@ -68,20 +97,7 @@ def devices_router(templates: Jinja2Templates, devices: Devices, timezone: str) 
 
     @router.get("/devices", response_class=HTMLResponse)
     def devices_page(request: Request) -> Response:
-        moment = now()
-        shown = [
-            {
-                "info": info,
-                "in_touch": info.last_seen_at is not None and (moment - info.last_seen_at).total_seconds() < IN_TOUCH_S,
-                "ago": None if info.last_seen_at is None else (moment - info.last_seen_at).total_seconds(),
-                "low_battery": bool(info.battery_mv) and (info.battery_mv or 0) < LOW_BATTERY_MV,
-                "last_seen": None if info.last_seen_at is None else info.last_seen_at.astimezone(zone),
-                "sleep_until": info.sleep_until.astimezone(zone)
-                if info.sleep_until and info.sleep_until > moment
-                else None,
-            }
-            for info in devices.all()
-        ]
+        shown = [DeviceView.of(info, now(), zone) for info in devices.all()]
         return templates.TemplateResponse(request, "devices.html", {"devices": shown}, headers=PRIVATE)
 
     @router.post("/devices/{device_id}/mute")

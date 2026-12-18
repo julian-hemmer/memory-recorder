@@ -9,24 +9,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from recorder.api.auth import SessionSigner
 from recorder.api.devices import french_ago, next_occurrence, volts
-from recorder.api.main import create_app
-from recorder.config import Settings
 from recorder.db.models import Device
 
 from .factories import make_device
+from .login import log_in, make_client
 
-SESSION_SECRET = "test-secret"
 PARIS = ZoneInfo("Europe/Paris")
 
 
 @pytest.fixture
 def client(database_url: URL) -> Iterator[TestClient]:
-    secrets = {"database_url": database_url.render_as_string(hide_password=False), "session_secret": SESSION_SECRET}
-    app = create_app(Settings.model_validate({"secrets": secrets}))
-    with TestClient(app, follow_redirects=False) as client:
-        client.cookies.set("session", SessionSigner(SESSION_SECRET.encode(), 3600).issue())
+    with make_client(database_url) as client:
+        log_in(client)
         yield client
 
 
@@ -79,8 +74,9 @@ def test_a_pin_not_heard_for_a_while_is_out_of_reach(client: TestClient, session
 def test_a_pin_that_never_reported_shows_unknowns(client: TestClient, device: Device) -> None:
     page = client.get("/devices").text
     assert "jamais" in page
-    assert "inconnue" in page
-    assert "inconnu" in page
+    assert "Batterie</dt>\n    <dd>inconnue</dd>" in page
+    assert "Tampon du boîtier</dt>\n    <dd>inconnu</dd>" in page
+    assert "Morceaux perdus</dt>\n    <dd>inconnu</dd>" in page
 
 
 def test_mute_and_unmute(client: TestClient, session: Session, device: Device) -> None:

@@ -49,7 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=web_dir() / "templates")
     templates.env.globals["version"] = __version__
     app.mount("/static", StaticFiles(directory=web_dir() / "static"), name="static")
-    install_login(app, settings, templates)
+    install_login(app, settings, templates, sessions)
     app.include_router(ingest_router(settings, ingestor))
     app.include_router(devices_router(templates, Devices(sessions), settings.app.timezone))
     app.include_router(timeline_router(templates, Timeline(sessions), settings.app.timezone))
