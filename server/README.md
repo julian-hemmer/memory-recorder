@@ -86,7 +86,20 @@ recognised the next time. Voices are not shown in the web UI yet (#32), but ther
 ```bash
 docker compose exec worker recorder voices list
 docker compose exec worker recorder voices merge 3 8     # 3 and 8 are the same person: 8 becomes part of 3, for good
+docker compose exec worker recorder voices name 3 Marc   # or --remove
 ```
+
+### Your own voice
+
+Record yourself alone reading any text aloud for 1 to 2 minutes, on your phone or your computer, then:
+
+```bash
+docker compose exec -T worker recorder voices enroll - < me.m4a
+```
+
+Your voice becomes "me". If it was already heard as "Unknown #N", that voice becomes "me", with what it said. Run it
+again to replace the enrollment. The recording is only read into memory: keep or delete the file as you wish. It is
+refused if someone else speaks in it, or with less than 30 s of speech.
 
 When one person gets several voices, lower `speakers.match_threshold`; when two people share one, raise it. To see what
 a value does, record a few people (one subfolder each, several recordings in each: wav, flac, m4a, mp3, ogg…) and run:
@@ -120,11 +133,12 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `src/recorder/api/` | FastAPI app: web UI, `/healthz`, `/ingest` |
 | `src/recorder/ingest.py` | stores a chunk: device state, deduplication, spool |
 | `src/recorder/timeline.py` | the conversations of a day and their transcripts, for the web UI |
-| `src/recorder/cli.py` | the `recorder` command: `recorder voices list`, `merge`, `tune` |
+| `src/recorder/cli.py` | the `recorder` command: `recorder voices list`, `name`, `merge`, `enroll`, `tune` |
 | `src/recorder/worker.py` | the worker process: `python -m recorder.worker` |
 | `src/recorder/pipeline/transcription.py` | windows from the spool to utterances: plan, claim, transcribe, retry, delete the audio |
 | `src/recorder/pipeline/diarization.py` | pyannote: who speaks when; cuts sentences where the speaker changes |
 | `src/recorder/pipeline/voices.py` | recognises speakers across windows, creates and merges voices |
+| `src/recorder/pipeline/enrollment.py` | `recorder voices enroll`: embeddings of the owner's voice from a recording |
 | `src/recorder/pipeline/voice_tuning.py` | `recorder voices tune`: how well people are told apart at each threshold |
 | `src/recorder/pipeline/conversations.py` | utterances to conversations, on silences and length |
 | `src/recorder/pipeline/stt.py` | faster-whisper and the hallucination filters |

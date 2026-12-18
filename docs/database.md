@@ -100,7 +100,8 @@ otherwise a new row of `voices` without a name, shown as "Unknown #N" where N is
 someone new says too little (`min_speech_s`).
 
 Each window adds one embedding to the voice, linked to the longest utterance it comes from. Above
-`max_embeddings_per_voice`, the oldest are deleted. Merging two voices moves the utterances, embeddings and name
+`max_embeddings_per_voice`, the oldest are deleted, except for the owner's (`is_owner`) embeddings without an
+utterance: those come from `recorder voices enroll`, which replaces them when run again. Merging two voices moves the utterances, embeddings and name
 evidence of the second one to the first, then deletes it. An advisory lock makes workers and merges take turns.
 
 ## Conversations
