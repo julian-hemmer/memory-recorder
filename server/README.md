@@ -94,7 +94,7 @@ On a CPU this takes about as long as Whisper (on the development laptop: 1 min f
 ### The same person, from one window to the next
 
 Each speaker is compared with the voices already heard. Someone who resembles none of them becomes "Unknown #N", and is
-recognised the next time. Voices are not shown in the web UI yet (#32), but there is a command:
+recognised the next time. Name them, merge them or delete them on the "Voix" page of the web UI, or with a command:
 
 ```bash
 docker compose exec worker recorder voices list
@@ -130,6 +130,25 @@ in 99% of cases, 0.64 at most. Between the two, it leans towards creating a voic
 two people mixed into one voice cannot be separated again. Use real recordings: voices from one speech synthesiser
 resemble each other far more than people do.
 
+### Names heard in conversations
+
+Once a conversation is over (no speech for `conversation.gap_s`), the language model (`llm:`, Qwen through the `ollama`
+service) reads it for names: "Salut Marc", "je te présente Julie", "moi c'est Karim". The name goes to the voice that
+answers, or to the speaker for "moi c'est Karim". From `speakers.name_min_evidence` such cues (3), the voice's page
+asks "Est-ce Marc ?": yes names the voice, no means that name is not suggested for it again. A name is never given
+without that yes. `recorder voices list` shows the suggestions too.
+
+The worker does this only when no audio waits to be transcribed, the most recent conversations first. A conversation
+that grows later is read again. The first time, the model is pulled into Ollama (6.6 GB), and the conversations
+recorded before are read too. On a CPU, count 15 s to a minute per conversation; set `speakers.suggest_names: false` to
+turn it off.
+
+To check a model on the synthetic dialogues of `tests/name_dialogues.py`:
+
+```bash
+RECORDER_TEST_OLLAMA=http://localhost:11434 uv run pytest tests/test_names_llm.py
+```
+
 ## Database
 
 PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv run alembic upgrade head` (it reads
@@ -146,12 +165,14 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `src/recorder/api/` | FastAPI app: web UI, `/healthz`, `/ingest` |
 | `src/recorder/ingest.py` | stores a chunk: device state, deduplication, spool |
 | `src/recorder/timeline.py` | the conversations of a day and their transcripts, for the web UI |
-| `src/recorder/people.py` | the voices as the web UI shows them (`/voices`), and naming, consent, merging and deleting them |
+| `src/recorder/people.py` | the voices as the web UI shows them (`/voices`), and naming, consent, merging, deleting them, and answering name suggestions |
 | `src/recorder/cli.py` | the `recorder` command: `recorder voices list`, `name`, `merge`, `enroll`, `tune` |
 | `src/recorder/worker.py` | the worker process: `python -m recorder.worker` |
 | `src/recorder/pipeline/transcription.py` | windows from the spool to utterances: plan, claim, transcribe, retry, delete the audio |
 | `src/recorder/pipeline/diarization.py` | pyannote: who speaks when; cuts sentences where the speaker changes |
 | `src/recorder/pipeline/voices.py` | recognises speakers across windows, creates and merges voices |
+| `src/recorder/pipeline/names.py` | reads finished conversations for names, and suggests them for voices |
+| `src/recorder/pipeline/llm.py` | the language model, through Ollama's HTTP API |
 | `src/recorder/pipeline/enrollment.py` | `recorder voices enroll`: embeddings of the owner's voice from a recording |
 | `src/recorder/pipeline/voice_tuning.py` | `recorder voices tune`: how well people are told apart at each threshold |
 | `src/recorder/pipeline/conversations.py` | utterances to conversations, on silences and length |

@@ -50,8 +50,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      ollama:
+        condition: service_started   # the worker waits and tries again while it starts
 
-  # Runs the language model for summaries (#26); nothing calls it yet.
+  # Runs the language model: names heard in conversations (#25), then summaries (#26). The worker pulls the model once.
   ollama:
     image: ollama/ollama:0.34.2
     volumes:

@@ -15,7 +15,7 @@ Run it with the server: `cd server && uv run uvicorn recorder.api.main:app --rel
 | `/`, `/?day=2026-12-16` | `day.html` | the conversations of a day (today by default), with a day picker |
 | `/conversations/{id}` | `conversation.html` | the transcript of one conversation, each line with who said it (`?`: nobody recognised) |
 | `/voices` | `voices.html` | the people the system recognises, the owner ("Moi") first, with their latest lines |
-| `/voices/{id}` (POST `…/name`, `…/consent`, `…/merge`, `…/delete`) | `voice.html` | one voice: name it, record consent with its date, merge another voice into it, delete it (its lines stay, without a name) |
+| `/voices/{id}` (POST `…/name`, `…/consent`, `…/merge`, `…/delete`, `…/suggestion`) | `voice.html` | one voice: name it, record consent with its date, merge another voice into it, delete it (its lines stay, without a name); a name heard in conversations is suggested, with where it was said, and only given if confirmed |
 
 The server always sends complete pages: links and forms work without JavaScript. With it, the `hx-*` attributes on
 `<body>` (`base.html`) make every link and form swap only the `<main>`, and the pages of today reload their content

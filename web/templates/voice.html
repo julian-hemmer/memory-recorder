@@ -8,6 +8,35 @@
   {% if person.last_heard %}· entendue pour la dernière fois le {{ person.last_heard.strftime("%d/%m/%Y à %H:%M") }}{% endif %}
 </p>
 
+{% if person.suggestion %}
+{% set suggestion = person.suggestion %}
+<article class="suggestion">
+  <header>
+    {% if person.name %}Est-ce plutôt <strong>{{ suggestion.name }}</strong> ?{% else %}Est-ce <strong>{{ suggestion.name }}</strong> ?{% endif %}
+    <small>entendu {{ suggestion.cues }} fois</small>
+  </header>
+  {% if suggestion.quotes %}
+  <ul>
+    {% for quote in suggestion.quotes %}
+    <li><a href="/conversations/{{ quote.conversation_id }}">« {{ quote.text | truncate(160) }} »</a>
+      <small>{{ quote.said_at.strftime("%d/%m %H:%M") }}</small></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% for other_id, other_label in suggestion.also_named %}
+  <p><small>{{ other_label }} porte déjà ce nom : si c'est la même personne, <a href="/voices/{{ other_id }}">ouvrez-la</a>
+    et réunissez-les.</small></p>
+  {% endfor %}
+  <footer>
+    <form method="post" action="/voices/{{ person.id }}/suggestion" class="suggestion-answer">
+      <input type="hidden" name="name" value="{{ suggestion.name }}">
+      <button type="submit" name="answer" value="yes">{% if person.name %}Remplacer {{ person.name }} par {{ suggestion.name }}{% else %}Oui, c'est {{ suggestion.name }}{% endif %}</button>
+      <button type="submit" name="answer" value="no" class="secondary outline">Non</button>
+    </form>
+  </footer>
+</article>
+{% endif %}
+
 <form method="post" action="/voices/{{ person.id }}/name">
   <fieldset role="group">
     <input type="text" name="name" value="{{ person.name or '' }}" maxlength="100" placeholder="Prénom, surnom…" aria-label="Nom">

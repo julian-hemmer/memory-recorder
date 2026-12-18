@@ -13,6 +13,7 @@
       {% if person.last_heard %}· entendue le {{ person.last_heard.strftime("%d/%m à %H:%M") }}{% endif %}
       {% if person.consent_given_at %}· consentement donné{% endif %}
     </small>
+    {% if person.suggestion %}<mark>{{ person.suggestion.name }} ?</mark>{% endif %}
   </header>
   {% if person.samples %}
   <ul class="samples">

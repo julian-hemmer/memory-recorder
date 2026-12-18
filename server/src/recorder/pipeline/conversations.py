@@ -124,8 +124,15 @@ class ConversationStage:
             session.execute(
                 update(Segment)
                 .where(Segment.id == kept)
-                # The summary no longer covers everything that was said: NULL means "to summarise".
-                .values(starts_at=conversation.starts_at, ends_at=conversation.ends_at, summary=None, key_facts=[])
+                # The summary no longer covers everything that was said: NULL means "to summarise", and "to read for
+                # names".
+                .values(
+                    starts_at=conversation.starts_at,
+                    ends_at=conversation.ends_at,
+                    summary=None,
+                    key_facts=[],
+                    names_checked_at=None,
+                )
             )
         else:
             segment = Segment(recording_id=recording_id, starts_at=conversation.starts_at, ends_at=conversation.ends_at)

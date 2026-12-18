@@ -123,11 +123,13 @@ def merge(session: Session, kept_id: int, other_id: int, cfg: SpeakersCfg) -> Vo
     kept, other = voices[kept_id], voices[other_id]
     name, is_owner = kept.name or other.name, kept.is_owner or other.is_owner
     consent_given_at = kept.consent_given_at or other.consent_given_at
+    rejected_names = sorted(set(kept.rejected_names) | set(other.rejected_names))
     for table in (Utterance, VoiceEmbedding, NameEvidence):
         session.execute(update(table).where(table.voice_id == other_id).values(voice_id=kept_id))
     # Before the owner changes: there can only be one. Not session.delete(): the ORM may remember the old embeddings.
     session.execute(delete(Voice).where(Voice.id == other_id))
     kept.name, kept.is_owner, kept.consent_given_at = name, is_owner, consent_given_at
+    kept.rejected_names = rejected_names
     session.flush()
     for model in session.scalars(select(VoiceEmbedding.model).where(VoiceEmbedding.voice_id == kept_id).distinct()):
         forget_oldest(session, kept_id, model, cfg)

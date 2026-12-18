@@ -16,6 +16,7 @@ from sqlalchemy import (
     false,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..base import TIMESTAMPTZ, Base, CreatedAtMixin, identity_pk, in_list
@@ -38,6 +39,8 @@ class Voice(CreatedAtMixin, Base):
     name: Mapped[str | None] = mapped_column(Text)
     is_owner: Mapped[bool] = mapped_column(Boolean, server_default=false())
     consent_given_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)
+    # Suggested names the user refused, case-folded: they are not suggested again
+    rejected_names: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))
 
     embeddings: Mapped[list[VoiceEmbedding]] = relationship(
         back_populates="voice", cascade="all, delete-orphan", passive_deletes=True

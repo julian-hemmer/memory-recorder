@@ -26,3 +26,15 @@ footer {
   color: var(--pico-muted-color);
   font-variant-numeric: tabular-nums;
 }
+
+.suggestion-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0;
+}
+
+.suggestion-answer button {
+  width: auto;
+  margin-bottom: 0;
+}

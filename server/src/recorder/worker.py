@@ -14,6 +14,8 @@ from .config import get_settings
 from .db import create_db_engine, create_session_factory
 from .pipeline.conversations import ConversationStage
 from .pipeline.diarization import PyannoteDiarizer
+from .pipeline.llm import OllamaClient
+from .pipeline.names import NamesStage
 from .pipeline.stt import WhisperTranscriber
 from .pipeline.transcription import TranscriptionStage, describe
 
@@ -60,8 +62,12 @@ def main() -> None:
         PyannoteDiarizer(settings.diarization, settings.gpu.handoff) if settings.diarization.enabled else None,
         settings.speakers,
     )
+    stages: list[Stage] = [transcription, ConversationStage(sessions, settings.conversation)]
+    if settings.speakers.suggest_names and settings.diarization.enabled:  # without voices, a name goes to nobody
+        llm = OllamaClient(settings.llm, settings.gpu.handoff)
+        stages.append(NamesStage(sessions, llm, settings.conversation, settings.llm.retry_s))
     log.info("worker started (profile %s)", settings.profile or "default")
-    run([transcription, ConversationStage(sessions, settings.conversation)], stop, settings.window.poll_s)
+    run(stages, stop, settings.window.poll_s)
     engine.dispose()
 
 

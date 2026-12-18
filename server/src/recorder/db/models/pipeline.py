@@ -108,6 +108,7 @@ class Segment(CreatedAtMixin, Base):
         Index("ix_segments_recording_id_starts_at", "recording_id", "starts_at"),
         Index("ix_segments_starts_at", "starts_at"),
         Index("ix_segments_summary_fts", "summary_fts", postgresql_using="gin"),
+        Index("ix_segments_names_unchecked", "ends_at", postgresql_where=text("names_checked_at IS NULL")),
     )
 
     id: Mapped[int] = identity_pk()
@@ -116,6 +117,7 @@ class Segment(CreatedAtMixin, Base):
     ends_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ)
     summary: Mapped[str | None] = mapped_column(Text)
     key_facts: Mapped[list[Any]] = mapped_column(JSONB, server_default=empty_json_array())
+    names_checked_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)  # NULL: to read for names (#25)
     summary_fts: Mapped[str] = mapped_column(
         TSVECTOR, Computed(FRENCH_TSVECTOR.format(column="summary"), persisted=True)
     )
