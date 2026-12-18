@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 import numpy as np
 from sqlalchemy import delete, func, select, update
@@ -184,3 +185,19 @@ def enroll(session: Session, embeddings: Sequence[Sequence[float]], model: str, 
     session.add_all(VoiceEmbedding(voice_id=owner.id, model=model, embedding=list(item)) for item in embeddings)
     session.flush()
     return Enrolled(owner, absorbed, absorbed_label)
+
+
+def forget(session: Session, voice_id: int) -> None:
+    """Delete a voice and its embeddings and name evidence. What it said stays, without a speaker."""
+    lock(session)
+    if session.execute(delete(Voice).where(Voice.id == voice_id).returning(Voice.id)).scalar_one_or_none() is None:
+        raise VoiceError(f"there is no voice #{voice_id}")
+
+
+def set_consent(session: Session, voice_id: int, given_at: datetime | None) -> Voice:
+    voice = session.get(Voice, voice_id, with_for_update=True)
+    if voice is None:
+        raise VoiceError(f"there is no voice #{voice_id}")
+    voice.consent_given_at = given_at
+    session.flush()
+    return voice

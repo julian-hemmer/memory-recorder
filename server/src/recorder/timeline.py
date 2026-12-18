@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .db.models import Recording, Segment, Utterance
+from .db.models import Recording, Segment, Utterance, Voice
+from .people import french_label
 
 PREVIEW_UTTERANCES = 5
 MAX_UTC_OFFSET = timedelta(hours=14)
@@ -34,6 +35,8 @@ class Conversation:
 class Line:
     starts_at: datetime
     text: str
+    voice_id: int | None = None
+    speaker: str = "?"
 
 
 @dataclass(frozen=True)
@@ -96,10 +99,19 @@ class Timeline:
             if row is None:
                 return None
             utterances = session.execute(
-                select(Utterance.starts_at, Utterance.text)
+                select(Utterance.starts_at, Utterance.text, Voice.id, Voice.name, Voice.is_owner)
+                .outerjoin(Voice, Voice.id == Utterance.voice_id)
                 .where(Utterance.segment_id == conversation_id)
                 .order_by(Utterance.starts_at, Utterance.id)
             ).all()
         zone = ZoneInfo(row.timezone)
         conversation = Conversation(conversation_id, row.starts_at.astimezone(zone), row.ends_at.astimezone(zone))
-        return conversation, [Line(item.starts_at.astimezone(zone), item.text) for item in utterances]
+        return conversation, [
+            Line(
+                item.starts_at.astimezone(zone),
+                item.text,
+                item.id,
+                french_label(item.id, item.name, bool(item.is_owner)),
+            )
+            for item in utterances
+        ]

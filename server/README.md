@@ -146,6 +146,7 @@ PostgreSQL with pgvector, SQLAlchemy 2 and Alembic. Apply the schema with `uv ru
 | `src/recorder/api/` | FastAPI app: web UI, `/healthz`, `/ingest` |
 | `src/recorder/ingest.py` | stores a chunk: device state, deduplication, spool |
 | `src/recorder/timeline.py` | the conversations of a day and their transcripts, for the web UI |
+| `src/recorder/people.py` | the voices as the web UI shows them (`/voices`), and naming, consent, merging and deleting them |
 | `src/recorder/cli.py` | the `recorder` command: `recorder voices list`, `name`, `merge`, `enroll`, `tune` |
 | `src/recorder/worker.py` | the worker process: `python -m recorder.worker` |
 | `src/recorder/pipeline/transcription.py` | windows from the spool to utterances: plan, claim, transcribe, retry, delete the audio |

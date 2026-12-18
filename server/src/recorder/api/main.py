@@ -17,11 +17,13 @@ from ..config import SERVER_DIR, Settings, get_settings
 from ..db import create_db_engine, create_session_factory
 from ..devices import Devices
 from ..ingest import Ingestor
+from ..people import People
 from ..timeline import Timeline
 from .auth import install_login
 from .devices import devices_router
 from .ingest import ingest_router
 from .timeline import timeline_router
+from .voices import voices_router
 
 
 def web_dir() -> Path:
@@ -52,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_login(app, settings, templates, sessions)
     app.include_router(ingest_router(settings, ingestor))
     app.include_router(devices_router(templates, Devices(sessions), settings.app.timezone))
+    app.include_router(voices_router(templates, People(sessions, settings.speakers, settings.app.timezone)))
     app.include_router(timeline_router(templates, Timeline(sessions), settings.app.timezone))
 
     @app.get("/healthz")

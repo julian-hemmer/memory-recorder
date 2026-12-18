@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Voix · memory-recorder{% endblock %}
+{% block content %}
+<h1>Voix</h1>
+<p>Chaque voix est une personne que le système reconnaît d'une conversation à l'autre. Celles qui n'ont pas de nom sont
+  « Inconnu » : ouvrez-en une pour lui en donner un.</p>
+{% for person in people %}
+<article>
+  <header>
+    <a href="/voices/{{ person.id }}"><strong>{{ person.label }}</strong></a>
+    <small>
+      {{ person.utterances }} phrase{{ "s" if person.utterances > 1 }}
+      {% if person.last_heard %}· entendue le {{ person.last_heard.strftime("%d/%m à %H:%M") }}{% endif %}
+      {% if person.consent_given_at %}· consentement donné{% endif %}
+    </small>
+  </header>
+  {% if person.samples %}
+  <ul class="samples">
+    {% for sample in person.samples %}<li>« {{ sample.text | truncate(160) }} »</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p><small>Aucune phrase.</small></p>
+  {% endif %}
+</article>
+{% else %}
+<p>Aucune voix pour l'instant. Elles apparaissent quelques minutes après les premières conversations.</p>
+{% endfor %}
+{% endblock %}
