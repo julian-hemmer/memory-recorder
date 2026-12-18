@@ -18,6 +18,10 @@ footer {
   list-style: none;
 }
 
+.samples {
+  margin-bottom: 0;
+}
+
 .transcript time {
   color: var(--pico-muted-color);
   font-variant-numeric: tabular-nums;

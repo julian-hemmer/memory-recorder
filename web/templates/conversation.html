@@ -9,8 +9,7 @@
   {% for line in lines %}
   <li>
     <time datetime="{{ line.starts_at.isoformat() }}">{{ line.starts_at.strftime("%H:%M:%S") }}</time>
-    {# Voices get a name with #32. #}
-    <strong title="Locuteur inconnu">?</strong>
+    {% if line.voice_id %}<a href="/voices/{{ line.voice_id }}"><strong>{{ line.speaker }}</strong></a>{% else %}<strong title="Personne reconnue">?</strong>{% endif %}
     <span>{{ line.text }}</span>
   </li>
   {% endfor %}

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ person.label }} · memory-recorder{% endblock %}
+{% block content %}
+<p><a href="/voices">← Toutes les voix</a></p>
+<h1>{{ person.label }}</h1>
+<p>
+  {{ person.utterances }} phrase{{ "s" if person.utterances > 1 }}
+  {% if person.last_heard %}· entendue pour la dernière fois le {{ person.last_heard.strftime("%d/%m/%Y à %H:%M") }}{% endif %}
+</p>
+
+<form method="post" action="/voices/{{ person.id }}/name">
+  <fieldset role="group">
+    <input type="text" name="name" value="{{ person.name or '' }}" maxlength="100" placeholder="Prénom, surnom…" aria-label="Nom">
+    <button type="submit">Enregistrer le nom</button>
+  </fieldset>
+  <small>Laisser vide pour retirer le nom.</small>
+</form>
+
+<form method="post" action="/voices/{{ person.id }}/consent">
+  {% if person.consent_given_at %}
+  <p>Consentement donné le {{ person.consent_given_at.strftime("%d/%m/%Y") }}.</p>
+  <input type="hidden" name="given" value="0">
+  <button type="submit" class="outline secondary">Retirer le consentement</button>
+  {% else %}
+  <p>Cette personne n'a pas donné son consentement à être enregistrée.</p>
+  <input type="hidden" name="given" value="1">
+  <button type="submit" class="outline">Elle a donné son consentement</button>
+  {% endif %}
+</form>
+
+<h2>Dernières phrases</h2>
+{% if person.samples %}
+<ol class="transcript">
+  {% for sample in person.samples %}
+  <li>
+    <time datetime="{{ sample.said_at.isoformat() }}">{{ sample.said_at.strftime("%d/%m %H:%M") }}</time>
+    {% if sample.conversation_id %}<a href="/conversations/{{ sample.conversation_id }}">{{ sample.text }}</a>{% else %}<span>{{ sample.text }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p>Aucune phrase.</p>
+{% endif %}
+
+{% if others %}
+<h2>Même personne qu'une autre voix ?</h2>
+<form method="post" action="/voices/{{ person.id }}/merge">
+  <fieldset role="group">
+    <select name="other" required aria-label="Autre voix">
+      {% for other in others %}<option value="{{ other.id }}">{{ other.label }} ({{ other.utterances }} phrases)</option>{% endfor %}
+    </select>
+    <button type="submit" class="outline">Réunir avec {{ person.label }}</button>
+  </fieldset>
+  <small>Ses phrases passent à {{ person.label }}, et elle disparaît. On ne peut pas revenir en arrière.</small>
+</form>
+{% endif %}
+
+<details>
+  <summary>Supprimer cette voix</summary>
+  <form method="post" action="/voices/{{ person.id }}/delete">
+    <p>Le système oublie cette voix : la prochaine fois, elle sera « Inconnu ». Ses phrases restent dans les
+      conversations, sans nom. On ne peut pas revenir en arrière.</p>
+    <button type="submit" class="secondary">Supprimer {{ person.label }}</button>
+  </form>
+</details>
+{% endblock %}
