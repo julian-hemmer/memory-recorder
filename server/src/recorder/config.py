@@ -94,13 +94,18 @@ class SpeakersCfg(_Cfg):
     uncertain_below: float = 0.75
     min_speech_s: float = 5
     max_embeddings_per_voice: int = Field(20, ge=1)
-    name_min_evidence: int = 3
+    name_min_evidence: int = Field(3, ge=1)
+    suggest_names: bool = True
 
 
 class LlmCfg(_Cfg):
     base_url: str = "http://ollama:11434"
     model: str = "qwen3.5:9b"
     keep_alive: str = "30m"
+    context_tokens: int = Field(8192, ge=2048)
+    answer_tokens: int = Field(1024, ge=64)  # a model that loops stops here, instead of at the end of the context
+    timeout_s: float = Field(600, gt=0)
+    retry_s: float = Field(300, ge=0)  # after Ollama failed, try again this much later
 
 
 class EmbeddingsCfg(_Cfg):

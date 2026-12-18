@@ -18,6 +18,7 @@ from .db import create_db_engine, create_session_factory
 from .db.models import Utterance, Voice, VoiceEmbedding
 from .pipeline.diarization import Diarizer, PyannoteDiarizer
 from .pipeline.enrollment import EnrollmentError, owner_embeddings
+from .pipeline.names import suggestions
 from .pipeline.stt import SAMPLE_RATE
 from .pipeline.voice_tuning import Sample, TuningError, collect, compare, find_clips, outcome, read_clip
 from .pipeline.voices import VoiceError, enroll, label, merge, name
@@ -25,7 +26,7 @@ from .pipeline.voices import VoiceError, enroll, label, merge, name
 THRESHOLDS = [step / 100 for step in range(30, 95, 5)]
 
 
-def list_voices(sessions: sessionmaker[Session]) -> None:
+def list_voices(sessions: sessionmaker[Session], settings: Settings) -> None:
     def count(table: type[Utterance] | type[VoiceEmbedding]) -> ScalarSelect[int]:
         return select(func.count()).where(table.voice_id == Voice.id).correlate(Voice).scalar_subquery()
 
@@ -34,11 +35,13 @@ def list_voices(sessions: sessionmaker[Session]) -> None:
         rows = session.execute(
             select(Voice, count(Utterance), count(VoiceEmbedding), last_heard).order_by(Voice.id)
         ).all()
+        suggested = suggestions(session, settings.speakers)
     print(f"{'id':>6}  {'utterances':>10}  {'embeddings':>10}  {'last heard (UTC)':16}  name")
     for voice, utterances, embeddings, heard in rows:
         print(
             f"{voice.id:>6}  {utterances:>10}  {embeddings:>10}  "
             f"{heard.strftime('%Y-%m-%d %H:%M') if heard else '-':16}  {label(voice)}"
+            + (f"  (heard called {hint.name} {hint.count} times)" if (hint := suggested.get(voice.id)) else "")
         )
 
 
@@ -141,7 +144,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             if args.command == "sessions":
                 revoke_sessions(sessions)
             elif args.action == "list":
-                list_voices(sessions)
+                list_voices(sessions, settings)
             elif args.action == "name":
                 name_voice(sessions, args.voice, args.name)
             elif args.action == "enroll":

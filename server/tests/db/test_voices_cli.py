@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session
 from recorder import cli
 from recorder.cli import main
 from recorder.config import get_settings
-from recorder.db.models import Voice
+from recorder.db.models import NameEvidence, Voice
 from recorder.pipeline.diarization import Diarization, Speaker
 from recorder.pipeline.stt import SAMPLE_RATE, Audio
 
-from .factories import count_rows, make_device, make_recording, make_utterance, make_voice, make_window
+from .factories import count_rows, make_device, make_recording, make_segment, make_utterance, make_voice, make_window
 
 
 @pytest.fixture(autouse=True)
@@ -89,3 +89,17 @@ def test_enroll_from_the_standard_input(
     voice = session.scalars(select(Voice)).one()
     assert voice.is_owner
     assert f"your voice is #{voice.id}, learned from 50 s of speech" in capsys.readouterr().out
+
+
+def test_list_shows_a_suggested_name(session: Session, capsys: pytest.CaptureFixture[str]) -> None:
+    window = make_window(session, make_recording(session, make_device(session)))
+    voice = make_voice(session)
+    segment = make_segment(session, window.recording)
+    for _ in range(3):
+        line = make_utterance(session, window, segment, voice, "Salut Marc")
+        session.add(
+            NameEvidence(voice_id=voice.id, segment_id=segment.id, utterance_id=line.id, name="Marc", cue="addressed")
+        )
+    session.commit()
+    main(["voices", "list"])
+    assert capsys.readouterr().out.splitlines()[1].endswith(f"Unknown #{voice.id}  (heard called Marc 3 times)")

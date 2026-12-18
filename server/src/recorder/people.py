@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import SpeakersCfg
 from .db.models import Recording, Segment, Utterance, Voice
-from .pipeline import voices
+from .pipeline import names, voices
 
 SAMPLES_IN_LIST = 3
 SAMPLES_ON_PAGE = 10
+QUOTES = 5  # lines where a suggested name was said, on the voice's page
 MAX_NAME = 100
 
 
@@ -37,6 +38,14 @@ class Sample:
 
 
 @dataclass(frozen=True)
+class NameSuggestion:
+    name: str
+    cues: int
+    quotes: list[Sample]  # where it was said, the most recent first; only on a voice's own page
+    also_named: list[tuple[int, str]]  # (id, label) of other voices that already have this name
+
+
+@dataclass(frozen=True)
 class Person:
     id: int
     name: str | None
@@ -45,6 +54,7 @@ class Person:
     utterances: int
     last_heard: datetime | None  # local time
     samples: list[Sample]
+    suggestion: NameSuggestion | None = None
 
     @property
     def label(self) -> str:
@@ -60,7 +70,7 @@ class People:
     def all(self) -> list[Person]:
         """The owner first, then the named voices, then the others; the most recently heard first."""
         with self.sessions() as session:
-            people = self._people(session, SAMPLES_IN_LIST)
+            people = self._people(session, SAMPLES_IN_LIST, quotes=False)
         return sorted(
             people,
             key=lambda person: (
@@ -73,10 +83,10 @@ class People:
 
     def one(self, voice_id: int) -> Person | None:
         with self.sessions() as session:
-            found = self._people(session, SAMPLES_ON_PAGE, Voice.id == voice_id)
+            found = self._people(session, SAMPLES_ON_PAGE, True, Voice.id == voice_id)
         return found[0] if found else None
 
-    def _people(self, session: Session, samples: int, *where: ColumnElement[bool]) -> list[Person]:
+    def _people(self, session: Session, samples: int, quotes: bool, *where: ColumnElement[bool]) -> list[Person]:
         heard = (
             select(Utterance.voice_id, func.count().label("utterances"), func.max(Utterance.starts_at).label("last"))
             .where(Utterance.voice_id.is_not(None))
@@ -89,7 +99,9 @@ class People:
             .where(*where)
             .order_by(Voice.id)
         ).all()
-        latest = self._samples(session, [row[0].id for row in rows], samples)
+        voice_ids = [row[0].id for row in rows]
+        latest = self._samples(session, voice_ids, samples)
+        suggested = self._suggestions(session, voice_ids, quotes)
         return [
             Person(
                 id=voice.id,
@@ -99,6 +111,7 @@ class People:
                 utterances=count or 0,
                 last_heard=self._local(last),
                 samples=latest.get(voice.id, []),
+                suggestion=suggested.get(voice.id),
             )
             for voice, count, last in rows
         ]
@@ -126,6 +139,33 @@ class People:
             found.setdefault(row.voice_id, []).append(Sample(row.starts_at.astimezone(zone), row.text, row.segment_id))
         return found
 
+    def _suggestions(self, session: Session, voice_ids: list[int], quotes: bool) -> dict[int, NameSuggestion]:
+        found = names.suggestions(session, self.cfg, voice_ids)
+        if not found:
+            return {}
+        named = session.execute(select(Voice.id, Voice.name, Voice.is_owner).where(Voice.name.is_not(None))).all()
+        result = {}
+        for voice_id, suggestion in found.items():
+            key = names.fold(suggestion.name)
+            also = [
+                (other.id, french_label(other.id, other.name, other.is_owner))
+                for other in named
+                if other.id != voice_id and other.name and names.fold(other.name) == key
+            ]
+            said = self._quotes(session, suggestion.utterance_ids[-QUOTES:]) if quotes else []
+            result[voice_id] = NameSuggestion(suggestion.name, suggestion.count, said, also)
+        return result
+
+    def _quotes(self, session: Session, utterance_ids: list[int]) -> list[Sample]:
+        rows = session.execute(
+            select(Utterance.starts_at, Utterance.text, Utterance.segment_id, Recording.timezone)
+            .join(Segment, Segment.id == Utterance.segment_id)
+            .join(Recording, Recording.id == Segment.recording_id)
+            .where(Utterance.id.in_(utterance_ids))
+            .order_by(Utterance.starts_at.desc())
+        )
+        return [Sample(row.starts_at.astimezone(ZoneInfo(row.timezone)), row.text, row.segment_id) for row in rows]
+
     def _local(self, moment: datetime | None) -> datetime | None:
         return moment.astimezone(self.zone) if moment else None
 
@@ -144,6 +184,22 @@ class People:
     def merge(self, kept_id: int, other_id: int) -> None:
         with self.sessions.begin() as session:
             voices.merge(session, kept_id, other_id, self.cfg)
+
+    def confirm_name(self, voice_id: int, name: str) -> bool:
+        """Gives the voice the name suggested for it. False when that is no longer the suggestion."""
+        with self.sessions.begin() as session:
+            voices.lock(session)
+            suggestion = names.suggestions(session, self.cfg, [voice_id]).get(voice_id)
+            if suggestion is None or suggestion.name != name:
+                if session.get(Voice, voice_id) is None:
+                    raise voices.VoiceError(f"there is no voice #{voice_id}")
+                return False
+            voices.name(session, voice_id, name)
+            return True
+
+    def reject_name(self, voice_id: int, name: str) -> None:
+        with self.sessions.begin() as session:
+            names.reject_name(session, voice_id, name)
 
     def forget(self, voice_id: int) -> None:
         with self.sessions.begin() as session:

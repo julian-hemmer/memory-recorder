@@ -61,11 +61,16 @@ speakers:
   min_speech_s: 5              # in one window; with less, a voice can be recognised but not learned
   max_embeddings_per_voice: 20 # one per window; then the oldest is forgotten
   name_min_evidence: 3         # cues ("Salut Marc") needed before a name is suggested
+  suggest_names: true          # the LLM reads each finished conversation for names (needs diarization)
 
 llm:
   base_url: http://ollama:11434
   model: qwen3.5:9b
-  keep_alive: 30m
+  keep_alive: 30m              # 0 with gpu.handoff: the model leaves the GPU after each conversation
+  context_tokens: 8192         # long conversations are read in parts that fit
+  answer_tokens: 1024          # longest answer: a model that repeats itself is cut there, and its answer dropped
+  timeout_s: 600
+  retry_s: 300                 # after Ollama failed (not started, model missing), try again this much later
 
 embeddings:
   model: bge-m3

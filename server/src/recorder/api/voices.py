@@ -1,4 +1,5 @@
-"""The voices pages: `/voices` and `/voices/{id}`, where people are named, merged and deleted.
+"""The voices pages: `/voices` and `/voices/{id}`, where people are named, merged and deleted, and the names found in
+conversations (#25) confirmed or refused.
 
 Every change is a plain form (POST, then back to a page), so it works without JavaScript.
 """
@@ -56,6 +57,23 @@ def voices_router(templates: Jinja2Templates, people: People) -> APIRouter:
             raise HTTPException(400, f"a name has at most {MAX_NAME} characters")
         try:
             people.rename(voice_id, name)
+        except VoiceError as error:
+            raise HTTPException(404, str(error)) from error
+        return to(f"/voices/{voice_id}")
+
+    @router.post("/voices/{voice_id}/suggestion")
+    async def answer_suggestion(request: Request, voice_id: VoiceId) -> Response:
+        """Yes: the suggested name becomes the voice's. No: it is not suggested again. A suggestion that changed
+        meanwhile is left alone, and the page shows the new one."""
+        fields = await read_form(request)
+        name, answer = fields.get("name", ""), fields.get("answer")
+        if not name or len(name) > MAX_NAME or answer not in ("yes", "no"):
+            raise HTTPException(400, "name and answer (yes or no) are needed")
+        try:
+            if answer == "yes":
+                people.confirm_name(voice_id, name)
+            else:
+                people.reject_name(voice_id, name)
         except VoiceError as error:
             raise HTTPException(404, str(error)) from error
         return to(f"/voices/{voice_id}")

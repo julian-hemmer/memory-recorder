@@ -103,7 +103,14 @@ someone new says too little (`min_speech_s`).
 Each window adds one embedding to the voice, linked to the longest utterance it comes from. Above
 `max_embeddings_per_voice`, the oldest are deleted, except for the owner's (`is_owner`) embeddings without an
 utterance: those come from `recorder voices enroll`, which replaces them when run again. Merging two voices moves the utterances, embeddings and name
-evidence of the second one to the first, then deletes it. An advisory lock makes workers and merges take turns.
+evidence of the second one to the first, then deletes it, and keeps the names refused for either. An advisory lock makes
+workers and merges take turns.
+
+`name_evidence` holds one row per cue that a voice is called something (`pipeline/names.py`): who is called "Marc"
+(`addressed`), introduced (`introduced`), or says their own name (`self_introduced`), with the conversation and the
+utterance where it was said. The worker writes them per conversation, replacing those it wrote before for it. A name
+with `speakers.name_min_evidence` rows for a voice is suggested in the web UI, unless the voice already has it or it is
+in `voices.rejected_names` (case and accents folded). `voices.name` only changes when the user confirms.
 
 ## Conversations
 
@@ -115,7 +122,7 @@ a reboot of the pin also ends the conversation.
 A row can therefore change after it was created: later or late speech extends it, or joins it with the next one (the
 earliest row keeps its id, the other is deleted). It is never split. Each change sets `summary` back to null and
 `key_facts` to empty, which means "to summarise again"; whoever writes the summary also replaces the events and
-embeddings.
+embeddings. It also sets `names_checked_at` back to null: "to read for names again".
 
 ## Working with migrations
 
