@@ -2,6 +2,8 @@
 
 A speaker who resembles nobody becomes a new voice without a name ("Unknown #N", N being its id). Later windows are
 compared with it like with any other, which is how the same stranger is recognised again.
+
+The owner's voice is "me". Its enrollment embeddings (enrollment.py) have no utterance, and are never forgotten.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -33,6 +36,8 @@ class Match:
 
 
 def label(voice: Voice) -> str:
+    if voice.is_owner:
+        return f"me ({voice.name})" if voice.name else "me"
     return voice.name or f"Unknown #{voice.id}"
 
 
@@ -55,18 +60,17 @@ def closest_voice(session: Session, embedding: Sequence[float], model: str) -> M
 
 
 def forget_oldest(session: Session, voice_id: int, model: str, cfg: SpeakersCfg) -> None:
-    """Keep the latest embeddings of a voice, which follow how the person sounds now."""
+    """Keep the latest embeddings of a voice, which follow how the person sounds now, and the owner's enrollment."""
+    learned = [VoiceEmbedding.voice_id == voice_id, VoiceEmbedding.model == model]
+    if session.scalar(select(Voice.is_owner).where(Voice.id == voice_id)):
+        learned.append(VoiceEmbedding.utterance_id.is_not(None))
     kept = (
         select(VoiceEmbedding.id)
-        .where(VoiceEmbedding.voice_id == voice_id, VoiceEmbedding.model == model)
+        .where(*learned)
         .order_by(VoiceEmbedding.created_at.desc(), VoiceEmbedding.id.desc())
         .limit(cfg.max_embeddings_per_voice)
     )
-    session.execute(
-        delete(VoiceEmbedding).where(
-            VoiceEmbedding.voice_id == voice_id, VoiceEmbedding.model == model, VoiceEmbedding.id.not_in(kept)
-        )
-    )
+    session.execute(delete(VoiceEmbedding).where(*learned, VoiceEmbedding.id.not_in(kept)))
 
 
 def recognise(
@@ -127,3 +131,56 @@ def merge(session: Session, kept_id: int, other_id: int, cfg: SpeakersCfg) -> Vo
     for model in session.scalars(select(VoiceEmbedding.model).where(VoiceEmbedding.voice_id == kept_id).distinct()):
         forget_oldest(session, kept_id, model, cfg)
     return kept
+
+
+def name(session: Session, voice_id: int, new_name: str | None) -> Voice:
+    """None removes the name."""
+    new_name = new_name.strip() if new_name is not None else None
+    if new_name == "":
+        raise VoiceError("a name cannot be blank")
+    voice = session.get(Voice, voice_id, with_for_update=True)
+    if voice is None:
+        raise VoiceError(f"there is no voice #{voice_id}")
+    voice.name = new_name
+    session.flush()
+    return voice
+
+
+@dataclass(frozen=True)
+class Enrolled:
+    owner: Voice
+    absorbed: int | None  # the voice that was already the owner's, under another id
+    absorbed_label: str | None
+
+
+def forget_enrollment(session: Session, voice_id: int, model: str) -> None:
+    session.execute(
+        delete(VoiceEmbedding).where(
+            VoiceEmbedding.voice_id == voice_id, VoiceEmbedding.model == model, VoiceEmbedding.utterance_id.is_(None)
+        )
+    )
+
+
+def enroll(session: Session, embeddings: Sequence[Sequence[float]], model: str, cfg: SpeakersCfg) -> Enrolled:
+    """Make these embeddings the owner's voice. A voice heard before that sounds the same is the owner's too."""
+    lock(session)
+    owner = session.scalars(select(Voice).where(Voice.is_owner).with_for_update()).one_or_none()
+    normalised = [np.array(item) / np.linalg.norm(item) for item in embeddings]
+    match = closest_voice(session, np.mean(normalised, axis=0).tolist(), model)
+    absorbed = absorbed_label = None
+    if owner is not None:  # a new enrollment replaces the previous one
+        forget_enrollment(session, owner.id, model)
+    if match is not None and match.similarity >= cfg.match_threshold and (owner is None or match.voice_id != owner.id):
+        found = session.get_one(Voice, match.voice_id)
+        absorbed, absorbed_label = found.id, label(found)
+        if owner is None:
+            found.is_owner, owner, absorbed = True, found, None
+        else:
+            merge(session, owner.id, found.id, cfg)
+    if owner is None:
+        owner = Voice(is_owner=True)
+        session.add(owner)
+    session.flush()
+    session.add_all(VoiceEmbedding(voice_id=owner.id, model=model, embedding=list(item)) for item in embeddings)
+    session.flush()
+    return Enrolled(owner, absorbed, absorbed_label)

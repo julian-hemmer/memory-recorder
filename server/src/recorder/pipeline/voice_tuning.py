@@ -10,6 +10,7 @@ import random
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 
@@ -77,18 +78,20 @@ def find_clips(folder: Path) -> dict[str, list[Path]]:
     return clips
 
 
-def read_clip(path: Path) -> Audio:
+def read_clip(path: Path | BinaryIO) -> Audio:
+    """Any audio file, or an open one (standard input). Mono, 16 kHz."""
     import av  # comes with faster-whisper, in the `worker` extra
 
+    name = path if isinstance(path, Path) else "the standard input"
     resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
     try:
-        with av.open(str(path)) as container:
+        with av.open(str(path) if isinstance(path, Path) else path, mode="r") as container:
             frames = [piece for frame in container.decode(audio=0) for piece in resampler.resample(frame)]
             frames += resampler.resample(None)
     except (av.FFmpegError, IndexError) as error:  # IndexError: no audio in the file
-        raise TuningError(f"cannot read {path}: {error}") from error
+        raise TuningError(f"cannot read {name}: {error}") from error
     if not frames:
-        raise TuningError(f"cannot read {path}: no audio")
+        raise TuningError(f"cannot read {name}: no audio")
     return np.concatenate([frame.to_ndarray()[0] for frame in frames]).astype(np.float32)
 
 
