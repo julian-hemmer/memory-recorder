@@ -19,7 +19,7 @@ jobs:
       server: ${{ steps.rp.outputs['server--release_created'] }}
       server_version: ${{ steps.rp.outputs['server--version'] }}
     steps:
-      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: rp
         with:
           # A token other than GITHUB_TOKEN lets CI run on release PRs (see docs/adr/0001).
