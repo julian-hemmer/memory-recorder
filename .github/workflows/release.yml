@@ -19,7 +19,7 @@ jobs:
       server: ${{ steps.rp.outputs['server--release_created'] }}
       server_version: ${{ steps.rp.outputs['server--version'] }}
     steps:
-      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: rp
         with:
           # A token other than GITHUB_TOKEN lets CI run on release PRs (see docs/adr/0001).
@@ -42,7 +42,7 @@ jobs:
           idf.py set-target esp32s3
           idf.py build
           cd build && python -m esptool --chip esp32s3 merge-bin -o memory-recorder-merged.bin @flash_args
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ needs.release-please.outputs.firmware_tag }}
           files: |
